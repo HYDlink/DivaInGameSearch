@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <string>
+#include <vector>
 
 namespace diva {
 namespace {
@@ -60,6 +62,8 @@ const UiPalette kPearl{
 
 // 发行默认珍珠白；旧 settings.ini 没有 ui_theme 时同样使用。
 std::atomic<UiTheme> currentTheme{UiTheme::Pearl};
+// 当前生效的界面缩放倍率，默认 1.0（1080p 基准）。
+std::atomic<float> currentUiScale{1.0f};
 
 // 参数 s 为样式；Classic 原样复现 1.2.x 的深色青绿配色和圆角。
 void ApplyClassic(ImGuiStyle& s) {
@@ -157,7 +161,7 @@ void ChamferPath(ImDrawList* draw,const ImVec2& min,const ImVec2& max,float cut)
     draw->PathLineTo({min.x,max.y}); draw->PathLineTo({min.x,min.y+cut});
 }
 // 参数 height 为形状高度；切角取高度的四分之一，按钮大小变化时比例不变。
-float ChamferFor(float height) { return std::max(4.0f,std::round(height*0.25f)); }
+float ChamferFor(float height) { return std::max(std::round(4.0f*CurrentUiScale()),std::round(height*0.25f)); }
 // 禁用按钮的底、边和字；文字仍保持可读，不靠整体变淡表示禁用。
 constexpr unsigned kDisabledBg=0xEDF2F5,kDisabledBorder=0xD3DEE5,kDisabledText=0x6B8290;
 // 参数 label/size/background 为按钮及其背景绘制回调；按钮文字画在上层通道，形状在下层，二者不互相覆盖。
@@ -179,13 +183,55 @@ template<class Background> bool ShapedButton(const char* label,const ImVec2& siz
     splitter.SetCurrentChannel(draw,0);
     if(disabled) {
         const auto min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();const float cut=ChamferFor(max.y-min.y);
+        const float border=std::max(1.0f,std::round(CurrentUiScale()));
         ChamferPath(draw,min,max,cut); draw->PathFillConvex(Hex32(kDisabledBg));
-        ChamferPath(draw,min,max,cut); draw->PathStroke(Hex32(kDisabledBorder),ImDrawFlags_Closed,1.0f);
+        ChamferPath(draw,min,max,cut); draw->PathStroke(Hex32(kDisabledBorder),ImDrawFlags_Closed,border);
         ImGui::PopStyleColor(); ImGui::PopStyleVar();
     } else background(draw,ImGui::GetItemRectMin(),ImGui::GetItemRectMax(),ImGui::IsItemHovered(),ImGui::IsItemActive());
     splitter.Merge(draw);
     return pressed;
 }
+}
+
+float AutoUiScale(float displayWidth,float displayHeight) {
+    if(!std::isfinite(displayWidth) || !std::isfinite(displayHeight) || displayWidth<=0.0f || displayHeight<=0.0f) return 1.0f;
+    const float raw=std::min(displayWidth/1920.0f,displayHeight/1080.0f);
+    // 按 0.05 步进取整，避免非标准窗口尺寸导致字体反复重建。
+    return std::clamp(std::round(raw*20.0f)/20.0f,kUiScaleMin,kUiScaleMax);
+}
+float ResolveUiScale(float configuredScale,float displayWidth,float displayHeight) {
+    if(!std::isfinite(configuredScale) || configuredScale<=0.0f) return AutoUiScale(displayWidth,displayHeight);
+    return std::clamp(configuredScale,kUiScaleMin,kUiScaleMax);
+}
+float CycleUiScaleSetting(float configuredScale,float displayWidth,float displayHeight) {
+    const float autoScale=AutoUiScale(displayWidth,displayHeight);
+    // 围绕当前分辨率的自动倍率给出实用微调档位，再回到 auto。
+    const auto snap=[](float value) {
+        return std::clamp(std::round(value*20.0f)/20.0f,kUiScaleMin,kUiScaleMax);
+    };
+    std::vector<float> presets{0.0f};
+    for(const float factor:{1.15f,0.85f,0.75f}) {
+        const float candidate=snap(autoScale*factor);
+        if(std::abs(candidate-autoScale)<0.04f) continue;
+        if(std::none_of(presets.begin(),presets.end(),[&](float existing){return existing>0.0f && std::abs(existing-candidate)<0.04f;}))
+            presets.push_back(candidate);
+    }
+    if(configuredScale<=0.0f) return presets.size()>1?presets[1]:0.0f;
+    for(size_t i=1;i<presets.size();++i) {
+        if(std::abs(configuredScale-presets[i])<0.04f) return i+1<presets.size()?presets[i+1]:0.0f;
+    }
+    return 0.0f;
+}
+std::string FormatUiScaleSetting(float configuredScale) {
+    if(!std::isfinite(configuredScale) || configuredScale<=0.0f) return "auto";
+    char buffer[32]{};
+    snprintf(buffer,sizeof(buffer),"%.2f",std::clamp(configuredScale,kUiScaleMin,kUiScaleMax));
+    return buffer;
+}
+float CurrentUiScale() { return currentUiScale.load(std::memory_order_relaxed); }
+void SetUiScale(float scale) {
+    if(!std::isfinite(scale) || scale<=0.0f) scale=1.0f;
+    currentUiScale.store(std::clamp(scale,kUiScaleMin,kUiScaleMax),std::memory_order_relaxed);
 }
 
 std::optional<UiTheme> ParseUiTheme(std::string_view text) {
@@ -199,6 +245,14 @@ UiTheme CurrentUiTheme() { return currentTheme; }
 const UiPalette& Palette() { return currentTheme==UiTheme::Pearl?kPearl:kClassic; }
 void ApplyUiTheme(ImGuiStyle& style) {
     if(currentTheme==UiTheme::Pearl) ApplyPearl(style); else ApplyClassic(style);
+    const float scale=CurrentUiScale();
+    if(std::abs(scale-1.0f)>=0.005f) {
+        style.ScaleAllSizes(scale);
+        const float border=std::max(1.0f,std::round(scale));
+        if(style.WindowBorderSize>0.0f) style.WindowBorderSize=border;
+        if(style.FrameBorderSize>0.0f) style.FrameBorderSize=border;
+        if(style.PopupBorderSize>0.0f) style.PopupBorderSize=border;
+    }
 }
 
 DifficultyColors DifficultyButtonColors(int difficulty,const ImVec4& tint,bool available) {
@@ -220,14 +274,17 @@ float ThemedTabOverhang(float height) { return currentTheme==UiTheme::Pearl?TabO
 
 bool ThemedTabButton(const char* label,bool selected,const ImVec2& size) {
     const auto& palette=Palette();
+    const float scale=CurrentUiScale();
     if(currentTheme!=UiTheme::Pearl) {
         ImGui::PushStyleColor(ImGuiCol_Button,selected?palette.tabSelectedBg:palette.tabBg);
         ImGui::PushStyleColor(ImGuiCol_Text,selected?palette.tabSelectedText:palette.tabText);
         const bool pressed=ImGui::Button(label,size);
         if(selected) {
-            const float inset=size.y>=36?14.0f:12.0f;
+            const float inset=std::round((size.y>=UiScaled(36)?14.0f:12.0f)*scale);
+            const float lineBottom=std::max(1.0f,std::round(1.0f*scale));
+            const float lineTop=lineBottom+std::max(2.0f,std::round(2.0f*scale));
             auto min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddRectFilled({min.x+inset,max.y-3},{max.x-inset,max.y-1},palette.tabUnderline,1);
+            ImGui::GetWindowDrawList()->AddRectFilled({min.x+inset,max.y-lineTop},{max.x-inset,max.y-lineBottom},palette.tabUnderline,std::max(1.0f,std::round(scale)));
         }
         ImGui::PopStyleColor(2); return pressed;
     }
@@ -235,12 +292,14 @@ bool ThemedTabButton(const char* label,bool selected,const ImVec2& size) {
     const bool pressed=ShapedButton(label,size,[&](ImDrawList* draw,ImVec2 min,ImVec2 max,bool hovered,bool active) {
         // 平行四边形以按钮矩形为中线，左下、右上各探出半个斜切量；相邻标签的斜边间距就等于按钮间距，点击区域与形状基本重合。
         const float skew=SlantFor(max.y-min.y),half=TabOverhang(max.y-min.y);
+        const float border=std::max(1.0f,std::round(scale));
+        const float activeLine=std::max(3.0f,std::round(3.0f*scale));
         min.x-=half; max.x+=half;
         const ImVec4 fill=selected?palette.tabSelectedBg:active?ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive):hovered?palette.tabHoveredBg:palette.tabBg;
         SlantPath(draw,min,max,skew); draw->PathFillConvex(ImGui::GetColorU32(fill));
-        if(!selected) {SlantPath(draw,min,max,skew);draw->PathStroke(ImGui::GetColorU32(ImGuiCol_Border),ImDrawFlags_Closed,1.0f);}
+        if(!selected) {SlantPath(draw,min,max,skew);draw->PathStroke(ImGui::GetColorU32(ImGuiCol_Border),ImDrawFlags_Closed,border);}
         // 选中标签底边加深青色粗线，像游戏选中按钮的厚描边。
-        else draw->AddLine({min.x+1.0f,max.y-1.5f},{max.x-skew-1.0f,max.y-1.5f},ImGui::GetColorU32(ImGuiCol_NavHighlight),3.0f);
+        else draw->AddLine({min.x+border,max.y-activeLine*0.5f},{max.x-skew-border,max.y-activeLine*0.5f},ImGui::GetColorU32(ImGuiCol_NavHighlight),activeLine);
     });
     ImGui::PopStyleColor(); return pressed;
 }
@@ -268,9 +327,10 @@ bool ThemedSecondaryButton(const char* label,const ImVec2& size) {
     ImGui::PushStyleColor(ImGuiCol_Text,Hex(kTextPrimary));
     const bool pressed=ShapedButton(label,size,[&](ImDrawList* draw,ImVec2 min,ImVec2 max,bool hovered,bool active) {
         const float cut=ChamferFor(max.y-min.y);
+        const float border=std::max(1.0f,std::round(CurrentUiScale()));
         const ImVec4 fill=active?ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive):hovered?palette.tabHoveredBg:palette.tabBg;
         ChamferPath(draw,min,max,cut); draw->PathFillConvex(ImGui::GetColorU32(fill));
-        ChamferPath(draw,min,max,cut); draw->PathStroke(ImGui::GetColorU32(ImGuiCol_Border),ImDrawFlags_Closed,1.0f);
+        ChamferPath(draw,min,max,cut); draw->PathStroke(ImGui::GetColorU32(ImGuiCol_Border),ImDrawFlags_Closed,border);
     });
     ImGui::PopStyleColor(); return pressed;
 }
@@ -285,28 +345,32 @@ void DrawThemedWindowFrame(const char* titleText) {
     if(currentTheme!=UiTheme::Pearl) return;
     auto* window=ImGui::GetCurrentWindow();
     auto* draw=window->DrawList;
+    const float scale=CurrentUiScale();
     const ImRect rect=window->Rect(),title=window->TitleBarRect();
     const float height=title.GetHeight(),padding=ImGui::GetStyle().FramePadding.x;
     const ImVec2 textSize=ImGui::CalcTextSize(titleText);
     draw->PushClipRect(rect.Min,rect.Max,false);
     // 标题文字压在白色斜纹上，斜纹向右逐渐淡出，对应游戏顶栏横幅；避开右侧关闭按钮。
-    const float stripeRight=std::min(title.Min.x+padding*2+textSize.x+180,title.Max.x-height-8);
+    const float stripeRight=std::min(title.Min.x+padding*2+textSize.x+UiScaled(180),title.Max.x-height-UiScaled(8));
+    const float stripeStep=std::max(6.0f,UiScaled(12)),stripeWidth=std::max(3.0f,UiScaled(5));
     draw->PushClipRect(title.Min,{stripeRight,title.Max.y},true);
-    for(float x=title.Min.x;x<stripeRight+height;x+=12) {
+    for(float x=title.Min.x;x<stripeRight+height;x+=stripeStep) {
         const float fade=std::clamp(1.0f-(x-title.Min.x)/(stripeRight-title.Min.x),0.0f,1.0f);
-        draw->AddQuadFilled({x,title.Min.y},{x+5,title.Min.y},{x+5-height,title.Max.y},{x-height,title.Max.y},Hex32(kContentBg,static_cast<unsigned>(70*fade)));
+        draw->AddQuadFilled({x,title.Min.y},{x+stripeWidth,title.Min.y},{x+stripeWidth-height,title.Max.y},{x-height,title.Max.y},Hex32(kContentBg,static_cast<unsigned>(70*fade)));
     }
     draw->PopClipRect();
     // ImGui 自带标题已隐藏，这里绘制白色标题并轻微叠绘加粗。
     const ImVec2 textPos(title.Min.x+padding,title.Min.y+(height-textSize.y)*0.5f);
     draw->AddText(textPos,Hex32(kContentBg),titleText);
-    draw->AddText({textPos.x+0.6f,textPos.y},Hex32(kContentBg),titleText);
+    draw->AddText({textPos.x+0.6f*scale,textPos.y},Hex32(kContentBg),titleText);
     // 标题栏底部：深青细线加左端粉色斜块，呼应游戏顶栏的色块分割。
-    draw->AddRectFilled({title.Min.x,title.Max.y-2},{title.Max.x,title.Max.y},Hex32(kPrimaryDark));
-    const float h=6;
-    draw->AddQuadFilled({title.Min.x,title.Max.y},{title.Min.x+150,title.Max.y},{title.Min.x+150-h,title.Max.y+h},{title.Min.x,title.Max.y+h},Hex32(kAccentPink));
+    const float lineThickness=std::max(2.0f,UiScaled(2));
+    draw->AddRectFilled({title.Min.x,title.Max.y-lineThickness},{title.Max.x,title.Max.y},Hex32(kPrimaryDark));
+    const float h=std::max(4.0f,UiScaled(6)),pinkWidth=UiScaled(150);
+    draw->AddQuadFilled({title.Min.x,title.Max.y},{title.Min.x+pinkWidth,title.Max.y},{title.Min.x+pinkWidth-h,title.Max.y+h},{title.Min.x,title.Max.y+h},Hex32(kAccentPink));
     // 窗口底边粉色操作条色带，对应游戏底部按键提示栏。
-    draw->AddRectFilled({rect.Min.x,rect.Max.y-5},{rect.Max.x,rect.Max.y},Hex32(kAccentPink));
+    const float bottomBar=std::max(4.0f,UiScaled(5));
+    draw->AddRectFilled({rect.Min.x,rect.Max.y-bottomBar},{rect.Max.x,rect.Max.y},Hex32(kAccentPink));
     draw->PopClipRect();
 }
 }

@@ -43,6 +43,10 @@ struct Host {
     std::recursive_mutex mutex;
     std::atomic<bool> captures{false};
     bool initialized=false,preview=false;
+    // 记录上次绘制时的客户区与后缓冲像素尺寸及已应用缩放，用于游戏内改分辨率时自动重算并重新居中。
+    int lastDisplayWidth=0,lastDisplayHeight=0;
+    UINT lastBufferWidth=0,lastBufferHeight=0;
+    float appliedUiScale=0.0f;
     uint64_t releaseUntil=0;
     std::shared_ptr<ModuleAssets> moduleAssets;
     std::future<ModuleAssetsBuild> moduleAssetsBuilding;

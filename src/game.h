@@ -19,6 +19,12 @@ public:
     bool SupportsDirect() const override;
     // 调用 PC 版原生列表和高亮入口；参数 request 为已验证的定位目标。
     bool DirectSelect(const Request& request) override;
+    // 跨风格切换前先切到目标难度并重建列表，让 New Classics 刷新可用风格选项；参数 request 为目标。
+    bool PrepareStyleSwitch(const Request& request) override;
+    // 请求在下一游戏帧向 New Classics 注入一次风格切换按键（F7）。
+    bool RequestStyleToggle() override;
+    // 清理尚未消费的风格切换按键请求。
+    void ClearStyleToggle() override;
     // 返回已通过 PE 构建核查的动态主程序基址，定位器不得使用固定加载地址。
     uintptr_t ExecutableBase() const;
     // 只读核对真实选曲对象与页面状态，用于快捷键默认领域，不触发菜单切换。
@@ -28,12 +34,15 @@ public:
     bool inputReady=false;
     std::string diagnostic="等待版本检查。";
 private:
-    uintptr_t base=0, dataOffset=0,styleAddress=0;
+    using NcGetGameStyleFn=int(__cdecl*)();
+    // 惰性解析 NewClassics.dll 公开导出的当前风格查询函数。
+    bool ResolveNcStyleApi();
+    uintptr_t base=0, dataOffset=0;
     uintptr_t selectorGetter=0,selectorObject=0;
     Snapshot previous;
     uint64_t stableSince=0;
-    uintptr_t styleWindowAddress=0;
-    int preferredStyleOffset=0;
+    NcGetGameStyleFn ncGetGameStyle=nullptr;
+    bool buttonTappedReady=false;
 };
 // 获取延迟初始化的游戏适配器。
 GameMemory& Game();

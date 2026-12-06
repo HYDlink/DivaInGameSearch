@@ -26,7 +26,7 @@ inline int ApplySearchTextRequest(ImGuiInputTextCallbackData* data) {
 inline void DrawSearchGroupLabel(const char* text) {
     const auto& color=Palette().groupLabel;
     ImGui::AlignTextToFramePadding();ImGui::TextColored(color,"%s",text);
-    auto position=ImGui::GetItemRectMin();position.x+=0.6f;
+    auto position=ImGui::GetItemRectMin();position.x+=0.6f*CurrentUiScale();
     ImGui::GetWindowDrawList()->AddText(position,ImGui::ColorConvertFloat4ToU32(color),text);ImGui::SameLine();
 }
 }

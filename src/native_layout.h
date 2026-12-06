@@ -79,6 +79,8 @@ enum Value:int32_t {Original=0,Extra=1};
 }
 // 项目 Request::difficulty 的取值：0～3 同 PvDifficulty，4 表示 Extreme + PvEdition::Extra。
 constexpr int kRequestExtraExtreme=4;
+// [NC] GSWindow::Ctrl 监听的键盘 F7 游戏风格切换按键号。
+constexpr int kGameStyleToggleKey=92;
 
 // [RTTI] customize_selector_switch 场景树的键，由 SceneManager 的当前节点读出。
 namespace SceneKey {
@@ -150,6 +152,7 @@ constexpr uintptr_t kIsItemOwned=0x6809A0;              // [自拟] uint8(0,reco
 
 // ---- 其他 ----
 constexpr uintptr_t kGetInputState=0x2AC970;            // [NC] GetInputState，输入隔离 hook 这里
+constexpr uintptr_t kInputIsButtonTapped=0x2AB260;      // [NC] IS_IsButtonTapped，用于向 NC 风格窗口注入切换键
 constexpr uintptr_t kGetLanguageDirectory=0x2C8D30;     // [自拟] const char*()，形如 lang2/cn，DML 用同一入口
 constexpr uintptr_t kGetLanguageDirectoryCall=0x239835; // [自拟] 调用上面函数的 call 指令，用于核对
 constexpr uintptr_t kPvDb=0x1753780;                    // [NC] 静态 PVDB 对象本体，见 pv_db

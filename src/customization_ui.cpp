@@ -65,19 +65,20 @@ size_t SlotOf(CustomizationDomain domain,CustomizationPart part) {
 struct CardMetrics {float image,name,detail,card;};
 // 参数 domain/width/part 为领域、实际卡宽与道具部位；按内容形状统一行高，发型保留完整半身缩略图空间。
 CardMetrics MetricsFor(CustomizationDomain domain,float width,CustomizationPart part) {
-    if(domain==CustomizationDomain::Models) return {kPreviewHeight,290.0f,315.0f,kCardHeight};
+    if(domain==CustomizationDomain::Models) return {UiScaled(kPreviewHeight),UiScaled(290.0f),UiScaled(315.0f),UiScaled(kCardHeight)};
     const float line=ImGui::GetTextLineHeight();
-    const float text=8.0f+line+4.0f+line+8.0f;
+    const float pad=UiScaled(8.0f),gap=UiScaled(4.0f);
+    const float text=pad+line+gap+line+pad;
     const bool hair=domain==CustomizationDomain::Hair;
     // 真实发型资源是半身肖像，旧0.78过扁；背部翅膀等需要比眼镜、胸针更高的完整轮廓空间。
     const float ratio=hair?1.0f:part==CustomizationPart::Back?0.88f:part==CustomizationPart::Head?0.80f:0.72f;
-    const float image=std::clamp(width*ratio,hair?210.0f:160.0f,hair?250.0f:225.0f);
-    return {image,image+8.0f,image+8.0f+line+4.0f,image+text};
+    const float image=std::clamp(width*ratio,UiScaled(hair?210.0f:160.0f),UiScaled(hair?250.0f:225.0f));
+    return {image,image+pad,image+pad+line+gap,image+text};
 }
 
 // 参数 text 为下拉框要完整显示的文字，返回所需宽度。
 float ComboWidthFor(const char* text) {
-    return ImGui::CalcTextSize(text).x+ImGui::GetFrameHeight()+ImGui::GetStyle().FramePadding.x+4.0f;
+    return ImGui::CalcTextSize(text).x+ImGui::GetFrameHeight()+ImGui::GetStyle().FramePadding.x+UiScaled(4.0f);
 }
 
 // 参数 domain 为当前领域，返回状态提示中的项目名词。
@@ -135,9 +136,10 @@ bool IsWidePreview(const CustomizationPreview& preview) {
 
 // 参数 view/state/previews/availableWidth 为当前视图、筛选结果、轻量图片元信息和网格宽度。
 void BuildGridLayout(CustomizationView& view,CustomizationView::ModeState& state,const std::vector<CustomizationPreview>& previews,float availableWidth) {
-    const float spacing=kGridGap;
+    const float spacing=UiScaled(kGridGap);
+    const float minCardWidth=UiScaled(kMinimumCardWidth);
     const float width=std::max(1.0f,availableWidth);
-    int nextColumns=std::max(1,static_cast<int>((width+spacing)/(kMinimumCardWidth+spacing)));
+    int nextColumns=std::max(1,static_cast<int>((width+spacing)/(minCardWidth+spacing)));
     nextColumns=std::min(nextColumns,8);
     const float nextCardWidth=std::max(1.0f,(width-spacing*(nextColumns-1))/nextColumns);
     const auto metrics=MetricsFor(view.domain,nextCardWidth,view.accessoryPart);
@@ -595,19 +597,20 @@ void CustomizationView::Draw() {
     // 自定义道具第二级标签：头｜脸｜胸口｜背部，每次只展示一个部位；先于取用状态绘制，避免切换后沿用旧状态引用。
     if(domain==CustomizationDomain::Accessories) {
         // 子标签高度小于主标签，单独设置垂直内边距和对齐，给底部选中线留出空间。
+        const float subHeight=UiScaled(30.0f),subGap=UiScaled(4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(ImGui::GetStyle().FramePadding.x,0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign,ImVec2(0.5f,0.42f));
         for(auto part:{CustomizationPart::Head,CustomizationPart::Face,CustomizationPart::Neck,CustomizationPart::Back}) {
-            if(part!=CustomizationPart::Head) ImGui::SameLine(0,4); else ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ThemedTabOverhang(30));
+            if(part!=CustomizationPart::Head) ImGui::SameLine(0,subGap); else ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ThemedTabOverhang(subHeight));
             const bool selected=accessoryPart==part;
             const std::string label=std::string(CustomizationPartName(part))+"##accessory-part";
-            if(ThemedTabButton(label.c_str(),selected,ImVec2(std::max(72.0f,ImGui::CalcTextSize(label.c_str(),nullptr,true).x+24.0f),30.0f))) SetAccessoryPart(part);
+            if(ThemedTabButton(label.c_str(),selected,ImVec2(std::max(UiScaled(72.0f),ImGui::CalcTextSize(label.c_str(),nullptr,true).x+UiScaled(24.0f)),subHeight))) SetAccessoryPart(part);
         }
         ImGui::PopStyleVar(2);
     }
     auto& state=State();
     const float availableWidth=ImGui::GetContentRegionAvail().x;
-    const bool splitFilters=availableWidth<680.0f;
+    const bool splitFilters=availableWidth<UiScaled(680.0f);
     ImGui::SetNextItemWidth(-1);
     if(state.focus) {ImGui::SetKeyboardFocusHere();state.focus=false;}
     const char* hint=Tr(models?Tx::catalog_hint_module:domain==CustomizationDomain::Hair?Tx::catalog_hint_hair:Tx::catalog_hint_accessory);
@@ -617,7 +620,7 @@ void CustomizationView::Draw() {
     // 自定义道具不按人物区分，不显示人物筛选；四个部位子标签就是主要分类。
     if(domain!=CustomizationDomain::Accessories) {
         DrawSearchGroupLabel(Tr(Tx::filter_character));
-        const float characterWidth=std::max({std::min(142.0f,std::max(90.0f,availableWidth-110.0f)),ComboWidthFor(Tr(Tx::filter_all_characters)),ComboWidthFor(Tr(Tx::character_extra))});
+        const float characterWidth=std::max({std::min(UiScaled(142.0f),std::max(UiScaled(90.0f),availableWidth-UiScaled(110.0f))),ComboWidthFor(Tr(Tx::filter_all_characters)),ComboWidthFor(Tr(Tx::character_extra))});
         ImGui::SetNextItemWidth(characterWidth);
         const char* character=state.query.character?CustomizationCharacterName(*state.query.character):Tr(Tx::filter_all_characters);
         if(ImGui::BeginCombo("##character",character)) {
@@ -637,12 +640,12 @@ void CustomizationView::Draw() {
     }
     DrawSearchGroupLabel(Tr(Tx::filter_source));
     const float sourceAvailable=ImGui::GetContentRegionAvail().x;
-    const float baseSortWidth=std::min(130.0f,std::max(90.0f,availableWidth*0.34f));
+    const float baseSortWidth=std::min(UiScaled(130.0f),std::max(UiScaled(90.0f),availableWidth*0.34f));
     const float sortWidth=std::max({baseSortWidth,ComboWidthFor(Tr(Tx::sort_default)),ComboWidthFor(Tr(Tx::sort_name))});
     // 排序下拉框或其前后文字比中文长时，从来源下拉框让出相应宽度。
     const float trailingText=ImGui::CalcTextSize(Tr(Tx::sort_label)).x+ImGui::CalcTextSize(Tr(Tx::catalog_options)).x;
-    const float sourceReserve=280.0f+(sortWidth-baseSortWidth)+std::max(0.0f,trailingText-95.0f);
-    const float sourceWidth=splitFilters?std::max(130.0f,sourceAvailable-75.0f):std::clamp(sourceAvailable-sourceReserve,120.0f,390.0f);
+    const float sourceReserve=UiScaled(280.0f)+(sortWidth-baseSortWidth)+std::max(0.0f,trailingText-UiScaled(95.0f));
+    const float sourceWidth=splitFilters?std::max(UiScaled(130.0f),sourceAvailable-UiScaled(75.0f)):std::clamp(sourceAvailable-sourceReserve,UiScaled(120.0f),UiScaled(390.0f));
     ImGui::SetNextItemWidth(sourceWidth);
     const auto& activeSourceCounts=sourceAssociationCounts[Slot()];
     std::string selectedSource=state.query.source.empty()?Tr(Tx::filter_all_sources):state.query.source=="official"?Tr(Tx::source_official):catalog?SourceFilterLabel(*catalog,state.query.source,activeSourceCounts):state.query.source;
@@ -664,9 +667,9 @@ void CustomizationView::Draw() {
     if(ImGui::Combo("##sort",&state.query.sort,sorts,3)) QueueSearch(false);
     ImGui::SameLine();
     if(ImGui::Button(Tr(Tx::catalog_options))) ImGui::OpenPopup("##catalog-options");
-    ImGui::SetNextWindowSizeConstraints({320,0},{600,420});
+    ImGui::SetNextWindowSizeConstraints({UiScaled(320.0f),0},{UiScaled(600.0f),UiScaled(420.0f)});
     if(ImGui::BeginPopup("##catalog-options")) {
-        ImGui::TextUnformatted(Tr(Tx::catalog_preview_style));ImGui::SameLine();ImGui::SetNextItemWidth(150);
+        ImGui::TextUnformatted(Tr(Tx::catalog_preview_style));ImGui::SameLine();ImGui::SetNextItemWidth(UiScaled(150.0f));
         int previewChoice=previewStyle==1?0:1;
         const char* previewStyles[]={"MEGA39","Future Tone"};
         if(ImGui::Combo("##preview-style",&previewChoice,previewStyles,2)) {previewStyle=previewChoice==0?1:2;hoveredKey.reset();}
@@ -697,7 +700,7 @@ void CustomizationView::Draw() {
     const std::string gridFocusLabel=Trf(Tx::catalog_results,{{"count",std::to_string(state.results.size())}})+"###结果卡片键盘焦点";
     const ImGuiID gridFocusId=parent->GetID(gridFocusLabel.c_str());
     ImGui::PushStyleColor(ImGuiCol_Text,SearchResultTextColor());
-    const bool clickedFocus=ImGui::Selectable(gridFocusLabel.c_str(),false,0,ImVec2(std::max(120.0f,ImGui::CalcTextSize(gridFocusLabel.c_str(),nullptr,true).x+8.0f),22.0f));
+    const bool clickedFocus=ImGui::Selectable(gridFocusLabel.c_str(),false,0,ImVec2(std::max(UiScaled(120.0f),ImGui::CalcTextSize(gridFocusLabel.c_str(),nullptr,true).x+UiScaled(8.0f)),std::max(UiScaled(22.0f),ImGui::GetTextLineHeight())));
     ImGui::PopStyleColor();
     gridNavigation=ImGui::IsItemFocused();
     if(requestGridFocus) {ImGui::ClearActiveID();ImGui::SetFocusID(gridFocusId,parent);ImGui::FocusWindow(parent);gridNavigation=true;textNavigation=false;requestGridFocus=false;}
@@ -724,14 +727,16 @@ void CustomizationView::Draw() {
     }
 
     const float remaining=ImGui::GetContentRegionAvail().y;
-    const float gridHeight=std::max(80.0f,remaining-60.0f);
+    const float gridHeight=std::max(UiScaled(80.0f),remaining-UiScaled(60.0f));
     ImGui::BeginChild("##module-grid",ImVec2(0,gridHeight),false);
     float startX=ImGui::GetCursorPosX();
     float gridWidth=ImGui::GetContentRegionAvail().x;
+    const float gridGap=UiScaled(kGridGap);
     if(std::abs(ImGui::GetScrollY()-gridScrollY)>1.0f) {ResetBodyClick();ClearHoveredItem(*this);}
     if(previousGridWidth>0.0f && std::abs(gridWidth-previousGridWidth)>2.0f) {ResetBodyClick();ClearHoveredItem(*this);}
     previousGridWidth=gridWidth;
 
+    const float activeScale=CurrentUiScale();
     const bool metadataChanged=layoutRevision!=state.applied || layoutCatalogGeneration!=generation
         || layoutMetadataGeneration!=previewMetadataGeneration || layoutDomain!=domain || layoutSlot!=Slot() || layoutStyle!=previewStyle;
     if(metadataChanged) {
@@ -746,8 +751,8 @@ void CustomizationView::Draw() {
         layoutDomain=domain;layoutSlot=Slot();layoutStyle=previewStyle;
     }
     const auto& previewFacts=layoutPreviews;
-    if(metadataChanged || layoutWidth!=gridWidth || gridCells.size()!=state.results.size()) {
-        BuildGridLayout(*this,state,previewFacts,gridWidth);layoutWidth=gridWidth;
+    if(metadataChanged || layoutWidth!=gridWidth || std::abs(layoutScale-activeScale)>=0.005f || gridCells.size()!=state.results.size()) {
+        BuildGridLayout(*this,state,previewFacts,gridWidth);layoutWidth=gridWidth;layoutScale=activeScale;
     }
     const float visibleHeight=ImGui::GetContentRegionAvail().y;
     pageRows=std::max(1,static_cast<int>(visibleHeight/rowHeight));
@@ -772,8 +777,8 @@ void CustomizationView::Draw() {
                 const auto& cell=gridCells[cellIndex];
                 const size_t index=cell.resultIndex;
                 const auto& item=catalog->items[state.results[index]];
-                const float x=startX+cell.startColumn*(cardWidth+kGridGap);
-                const float cellWidth=cell.span*cardWidth+(cell.span-1)*kGridGap;
+                const float x=startX+cell.startColumn*(cardWidth+gridGap);
+                const float cellWidth=cell.span*cardWidth+(cell.span-1)*gridGap;
                 ImGui::PushID(static_cast<int>(item.key.kind));ImGui::PushID(item.key.id);
                 ImGui::SetCursorPos(ImVec2(x,rowY));
                 const ImVec2 origin=ImGui::GetCursorScreenPos();
@@ -788,12 +793,13 @@ void CustomizationView::Draw() {
                 // 其他角色发型只读：不显示更换／预览操作条，只在图片角标注一次“仅供浏览”。
                 const bool browseOnly=BrowseOnly(item);
                 const bool showActions=!browseOnly && (hovered || selected || actionFocused);
-                const float actionY=imageHeight-38.0f;
-                const float actionWidth=(cellWidth-22.0f)*0.5f;
+                const float actionHeight=UiScaled(32.0f),actionInset=UiScaled(8.0f),actionGap=UiScaled(6.0f);
+                const float actionY=imageHeight-UiScaled(38.0f);
+                const float actionWidth=(cellWidth-actionInset*2-actionGap)*0.5f;
                 const auto& io=ImGui::GetIO();
-                const bool inActionBand=showActions && io.MousePos.y>=origin.y+actionY && io.MousePos.y<origin.y+actionY+32.0f;
-                const bool inButton=inActionBand && ((io.MousePos.x>=origin.x+8 && io.MousePos.x<origin.x+8+actionWidth)
-                    || (io.MousePos.x>=origin.x+14+actionWidth && io.MousePos.x<origin.x+cellWidth-8));
+                const bool inActionBand=showActions && io.MousePos.y>=origin.y+actionY && io.MousePos.y<origin.y+actionY+actionHeight;
+                const bool inButton=inActionBand && ((io.MousePos.x>=origin.x+actionInset && io.MousePos.x<origin.x+actionInset+actionWidth)
+                    || (io.MousePos.x>=origin.x+actionInset+actionGap+actionWidth && io.MousePos.x<origin.x+cellWidth-actionInset));
                 const bool bodyHovered=hovered && !inButton;
                 if(composing || io.AppFocusLost) ResetBodyClick();
                 if(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && bodyHovered && !composing && !SearchPending()) {
@@ -812,14 +818,14 @@ void CustomizationView::Draw() {
                 if(!showActions) clicked=ImGui::InvisibleButton("##card",ImVec2(cellWidth,cardHeight));
                 else {
                     clicked=ImGui::InvisibleButton("##card",ImVec2(cellWidth,actionY));
-                    ImGui::SetCursorPos(ImVec2(x,rowY+actionY+32));
-                    clicked=ImGui::InvisibleButton("##card-name",ImVec2(cellWidth,cardHeight-actionY-32)) || clicked;
+                    ImGui::SetCursorPos(ImVec2(x,rowY+actionY+actionHeight));
+                    clicked=ImGui::InvisibleButton("##card-name",ImVec2(cellWidth,cardHeight-actionY-actionHeight)) || clicked;
                     ImGui::SetCursorPos(ImVec2(x,rowY+actionY));
-                    clicked=ImGui::InvisibleButton("##card-left",ImVec2(8,32)) || clicked;
-                    ImGui::SetCursorPos(ImVec2(x+8+actionWidth,rowY+actionY));
-                    clicked=ImGui::InvisibleButton("##card-gap",ImVec2(6,32)) || clicked;
-                    ImGui::SetCursorPos(ImVec2(x+cellWidth-8,rowY+actionY));
-                    clicked=ImGui::InvisibleButton("##card-right",ImVec2(8,32)) || clicked;
+                    clicked=ImGui::InvisibleButton("##card-left",ImVec2(actionInset,actionHeight)) || clicked;
+                    ImGui::SetCursorPos(ImVec2(x+actionInset+actionWidth,rowY+actionY));
+                    clicked=ImGui::InvisibleButton("##card-gap",ImVec2(actionGap,actionHeight)) || clicked;
+                    ImGui::SetCursorPos(ImVec2(x+cellWidth-actionInset,rowY+actionY));
+                    clicked=ImGui::InvisibleButton("##card-right",ImVec2(actionInset,actionHeight)) || clicked;
                 }
                 ImGui::PopItemFlag();
                 if(hovered) {
@@ -830,12 +836,16 @@ void CustomizationView::Draw() {
                 auto* draw=ImGui::GetWindowDrawList();
                 const ImVec2 cardMax(origin.x+cellWidth,origin.y+cardHeight);
                 const auto& palette=Palette();
-                draw->AddRectFilled(origin,cardMax,selected?palette.cardSelectedBg:palette.cardBg,palette.cardRounding);
-                draw->AddRect(origin,cardMax,selected?palette.cardSelectedBorder:hovered?palette.cardHoveredBorder:palette.cardBorder,palette.cardRounding,0,selected?2.0f:1.0f);
+                const float cardRounding=palette.cardRounding*activeScale;
+                const float imageRounding=palette.cardImageRounding*activeScale;
+                const float badgeRounding=palette.badgeRounding*activeScale;
+                const float borderBase=std::max(1.0f,std::round(activeScale));
+                draw->AddRectFilled(origin,cardMax,selected?palette.cardSelectedBg:palette.cardBg,cardRounding);
+                draw->AddRect(origin,cardMax,selected?palette.cardSelectedBorder:hovered?palette.cardHoveredBorder:palette.cardBorder,cardRounding,0,selected?borderBase*2.0f:borderBase);
 
-                const ImVec2 imageMin(origin.x+1.0f,origin.y+1.0f);
-                const ImVec2 imageMax(origin.x+cellWidth-1.0f,origin.y+imageHeight+1.0f);
-                draw->AddRectFilled(imageMin,imageMax,palette.cardImageBg,palette.cardImageRounding);
+                const ImVec2 imageMin(origin.x+borderBase,origin.y+borderBase);
+                const ImVec2 imageMax(origin.x+cellWidth-borderBase,origin.y+imageHeight+borderBase);
+                draw->AddRectFilled(imageMin,imageMax,palette.cardImageBg,imageRounding);
                 CustomizationPreview preview;
                 if(previewProvider) preview=previewProvider(item,true);
                 else if(index<previewFacts.size()) preview=previewFacts[index];
@@ -858,11 +868,12 @@ void CustomizationView::Draw() {
                         sourceX=std::max(0.0f,preview.contentX-pad);sourceY=std::max(0.0f,preview.contentY-pad);
                         sourceW=std::min(static_cast<float>(preview.width),preview.contentX+preview.contentWidth+pad)-sourceX;
                         sourceH=std::min(static_cast<float>(preview.height),preview.contentY+preview.contentHeight+pad)-sourceY;
-                        boxMin={imageMin.x+6.0f,imageMin.y+6.0f};boxMax={imageMax.x-6.0f,imageMax.y-6.0f};
+                        const float boxPad=UiScaled(6.0f);
+                        boxMin={imageMin.x+boxPad,imageMin.y+boxPad};boxMax={imageMax.x-boxPad,imageMax.y-boxPad};
                     }
                     const float boxW=boxMax.x-boxMin.x,boxH=boxMax.y-boxMin.y;
                     float scale=std::min(boxW/sourceW,boxH/sourceH);
-                    if(!models) scale=std::min(scale,2.0f);
+                    if(!models) scale=std::min(scale,2.0f*activeScale);
                     const ImVec2 size(sourceW*scale,sourceH*scale);
                     const ImVec2 pos(boxMin.x+(boxW-size.x)*0.5f,boxMin.y+(boxH-size.y)*0.5f);
                     const ImVec2 uv0(sourceX/preview.width,sourceY/preview.height),uv1((sourceX+sourceW)/preview.width,(sourceY+sourceH)/preview.height);
@@ -871,7 +882,7 @@ void CustomizationView::Draw() {
                     draw->PopClipRect();
                     if(preview.fallback && previewStyle==2) {
                         const char* badge=Tr(Tx::card_badge_generic);const ImVec2 badgeSize=ImGui::CalcTextSize(badge);
-                        draw->AddText(ImVec2(imageMax.x-badgeSize.x-8.0f,imageMax.y-badgeSize.y-6.0f),palette.cardMutedText,badge);
+                        draw->AddText(ImVec2(imageMax.x-badgeSize.x-UiScaled(8.0f),imageMax.y-badgeSize.y-UiScaled(6.0f)),palette.cardMutedText,badge);
                     }
                 } else {
                     // 资源读取中或确实缺图时显示简短占位，不显示其他种类图片，也不冒充原生 3D 预览。
@@ -881,26 +892,28 @@ void CustomizationView::Draw() {
                     if(preview.width>0 && preview.height>0) {
                         const std::string dimensions=std::to_string(preview.width)+" × "+std::to_string(preview.height);
                         const ImVec2 size=ImGui::CalcTextSize(dimensions.c_str());
-                        draw->AddText(ImVec2(imageMax.x-size.x-9.0f,imageMax.y-size.y-7.0f),palette.cardMutedText,dimensions.c_str());
+                        draw->AddText(ImVec2(imageMax.x-size.x-UiScaled(9.0f),imageMax.y-size.y-UiScaled(7.0f)),palette.cardMutedText,dimensions.c_str());
                     }
                 }
 
                 const auto recommendation=state.recommendationReasons.find(item.key);
                 if(recommendation!=state.recommendationReasons.end() && !recommendation->second.empty()) {
                     auto title=recommendation->second.front();const auto separator=title.find(" [PVID");if(separator!=std::string::npos) title.resize(separator);
-                    const auto badge=EllipsizeText(Trf(Tx::card_badge_recommended,{{"title",title}}),cellWidth-24);
-                    draw->AddRectFilled(ImVec2(origin.x+5,origin.y+5),ImVec2(origin.x+cellWidth-5,origin.y+34),palette.recommendBg,palette.badgeRounding);
-                    draw->AddText(ImVec2(origin.x+10,origin.y+9),palette.recommendText,badge.c_str());
+                    const auto badge=EllipsizeText(Trf(Tx::card_badge_recommended,{{"title",title}}),cellWidth-UiScaled(24.0f));
+                    const float recPad=UiScaled(5.0f),recHeight=std::max(UiScaled(29.0f),ImGui::GetTextLineHeight()+UiScaled(8.0f));
+                    draw->AddRectFilled(ImVec2(origin.x+recPad,origin.y+recPad),ImVec2(origin.x+cellWidth-recPad,origin.y+recPad+recHeight),palette.recommendBg,badgeRounding);
+                    draw->AddText(ImVec2(origin.x+UiScaled(10.0f),origin.y+recPad+(recHeight-ImGui::GetTextLineHeight())*0.5f),palette.recommendText,badge.c_str());
                 }
                 if(browseOnly) {
                     const char* badge=Tr(Tx::card_browse_only);const ImVec2 badgeSize=ImGui::CalcTextSize(badge);
-                    draw->AddRectFilled(ImVec2(imageMax.x-badgeSize.x-14.0f,imageMin.y+5.0f),ImVec2(imageMax.x-4.0f,imageMin.y+badgeSize.y+11.0f),palette.browseBg,palette.badgeRounding);
-                    draw->AddText(ImVec2(imageMax.x-badgeSize.x-9.0f,imageMin.y+8.0f),palette.browseText,badge);
+                    draw->AddRectFilled(ImVec2(imageMax.x-badgeSize.x-UiScaled(14.0f),imageMin.y+UiScaled(5.0f)),ImVec2(imageMax.x-UiScaled(4.0f),imageMin.y+badgeSize.y+UiScaled(11.0f)),palette.browseBg,badgeRounding);
+                    draw->AddText(ImVec2(imageMax.x-badgeSize.x-UiScaled(9.0f),imageMin.y+UiScaled(8.0f)),palette.browseText,badge);
                 }
-                const float textWidth=cellWidth-20.0f;
+                const float textInset=UiScaled(10.0f),clipLeft=UiScaled(8.0f),clipRight=UiScaled(6.0f),clipPad=UiScaled(2.0f);
+                const float textWidth=cellWidth-textInset*2.0f;
                 const std::string name=EllipsizeText(item.name,textWidth);
-                draw->PushClipRect(ImVec2(origin.x+8.0f,origin.y+nameOffset-2.0f),ImVec2(origin.x+cellWidth-6.0f,origin.y+detailOffset-2.0f),true);
-                draw->AddText(ImVec2(origin.x+10.0f,origin.y+nameOffset),ImGui::GetColorU32(ImGuiCol_Text),name.c_str());
+                draw->PushClipRect(ImVec2(origin.x+clipLeft,origin.y+nameOffset-clipPad),ImVec2(origin.x+cellWidth-clipRight,origin.y+detailOffset-clipPad),true);
+                draw->AddText(ImVec2(origin.x+textInset,origin.y+nameOffset),ImGui::GetColorU32(ImGuiCol_Text),name.c_str());
                 draw->PopClipRect();
                 // 卡片只保留名称、必要人物、ID 与一个简短有效来源；道具的部位由子标签表达，不重复显示共通 ALL。
                 std::string secondLine;
@@ -908,8 +921,8 @@ void CustomizationView::Draw() {
                 else secondLine=std::string(CustomizationCharacterName(DisplayCharacter(domain,item)))+" · ID "+std::to_string(item.key.id);
                 if(!models && catalog) secondLine+=" · "+SourceShortLabel(*catalog,item);
                 secondLine=EllipsizeText(secondLine,textWidth);
-                draw->PushClipRect(ImVec2(origin.x+8.0f,origin.y+detailOffset-2.0f),ImVec2(origin.x+cellWidth-6.0f,origin.y+cardHeight-2.0f),true);
-                draw->AddText(ImVec2(origin.x+10.0f,origin.y+detailOffset),ImGui::GetColorU32(SearchSecondaryTextColor()),secondLine.c_str());
+                draw->PushClipRect(ImVec2(origin.x+clipLeft,origin.y+detailOffset-clipPad),ImVec2(origin.x+cellWidth-clipRight,origin.y+cardHeight-clipPad),true);
+                draw->AddText(ImVec2(origin.x+textInset,origin.y+detailOffset),ImGui::GetColorU32(SearchSecondaryTextColor()),secondLine.c_str());
                 draw->PopClipRect();
 
                 if(clicked) {
@@ -923,12 +936,12 @@ void CustomizationView::Draw() {
                 if(showActions) {
                     const auto capability=actionCapability?actionCapability(item.key):CustomizationActionCapability{};
                     const bool unavailable=SearchPending() || composing || catalogRequiresRestart || capability.busy;
-                    ImGui::SetCursorPos(ImVec2(x+8,rowY+actionY));
+                    ImGui::SetCursorPos(ImVec2(x+actionInset,rowY+actionY));
                     const bool removal=!models && capability.equipped;
                     ImGui::BeginDisabled(unavailable || (removal?!capability.remove:!capability.equip));
                     const Tx equipText=removal?(domain==CustomizationDomain::Hair?Tx::card_match_module:Tx::card_remove)
                         :capability.equipped?Tx::card_equipped:models?Tx::card_equip:Tx::card_change;
-                    const bool equip=ThemedPrimaryButton((std::string(Tr(equipText))+"###card-equip").c_str(),ImVec2(actionWidth,32));
+                    const bool equip=ThemedPrimaryButton((std::string(Tr(equipText))+"###card-equip").c_str(),ImVec2(actionWidth,actionHeight));
                     ImGui::EndDisabled();
                     const std::string pageHint=Trf(Tx::card_open_page_hint,{{"page",CustomizationDomainPageName(domain)}});
                     // 参数 reason/shortcut 为当前按钮说明和快捷键；悬浮时总是显示快捷键，让用户下次可以直接按。
@@ -936,9 +949,9 @@ void CustomizationView::Draw() {
                         return (reason.empty()?std::string():reason+"\n")+Trf(Tx::card_shortcut,{{"key",shortcut}});
                     };
                     if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s",actionTip(!capability.targetPage?pageHint:capability.equipReason,"Ctrl+E").c_str());
-                    ImGui::SetCursorPos(ImVec2(x+14+actionWidth,rowY+actionY));
+                    ImGui::SetCursorPos(ImVec2(x+actionInset+actionGap+actionWidth,rowY+actionY));
                     ImGui::BeginDisabled(unavailable || !capability.preview);
-                    const bool previewClicked=ThemedSecondaryButton((std::string(Tr(Tx::card_preview))+"###card-preview").c_str(),ImVec2(actionWidth,32));
+                    const bool previewClicked=ThemedSecondaryButton((std::string(Tr(Tx::card_preview))+"###card-preview").c_str(),ImVec2(actionWidth,actionHeight));
                     ImGui::EndDisabled();
                     if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s",actionTip(!capability.targetPage?pageHint:capability.previewReason,"Ctrl+P").c_str());
                     if(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && inButton) {
@@ -948,7 +961,7 @@ void CustomizationView::Draw() {
                     const bool duplicate=suppressActionRelease && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
                     if(equip && !duplicate) RequestAction(item.key,removal?CustomizationAction::Remove:CustomizationAction::Equip);
                     if(previewClicked && !duplicate) RequestAction(item.key,CustomizationAction::Preview);
-                    if(capability.equipped) draw->AddText(ImVec2(origin.x+cellWidth-13-ImGui::CalcTextSize(Tr(Tx::card_equipped)).x,origin.y+8),palette.equippedText,Tr(Tx::card_equipped));
+                    if(capability.equipped) draw->AddText(ImVec2(origin.x+cellWidth-UiScaled(13.0f)-ImGui::CalcTextSize(Tr(Tx::card_equipped)).x,origin.y+UiScaled(8.0f)),palette.equippedText,Tr(Tx::card_equipped));
                 }
                 const bool keyboardFocused=gridNavigation && selected;
                 const bool hoverMature=hovered && hoveredKey && *hoveredKey==item.key && std::chrono::steady_clock::now()-hoverSince>=kHoverDelay;
@@ -988,7 +1001,7 @@ void CustomizationView::Draw() {
         const auto& selected=catalog->items[state.results[state.cursor.selected]];
         const std::string selectedText=selected.name+" · ID "+std::to_string(selected.key.id);
         const float footerWidth=ImGui::GetContentRegionAvail().x;
-        const bool compactFooter=footerWidth>=400.0f;
+        const bool compactFooter=footerWidth>=UiScaled(400.0f);
         // 底栏只做原位定位：不在目标页时禁用并提示双击；发型／道具还需已认证的定位 Profile。
         const auto capability=actionCapability?actionCapability(selected.key):CustomizationActionCapability{};
         const bool targetPage=models?(!actionCapability || capability.targetPage):capability.targetPage;
@@ -998,10 +1011,10 @@ void CustomizationView::Draw() {
         const bool canSubmit=connected && !catalogRequiresRestart && !SearchPending() && targetPage && certified && !browseOnly;
         const std::string footerLabel=browseOnly?std::string(Tr(Tx::card_browse_only)):!connected && !models?std::string(Tr(Tx::card_footer_unsupported))
             :!targetPage?Trf(Tx::card_footer_open_page,{{"page",CustomizationDomainPageName(domain)}}):!certified?std::string(Tr(Tx::card_footer_unsupported)):std::string(Tr(Tx::card_footer_locate));
-        const float buttonWidth=std::max(models?150.0f:190.0f,ImGui::CalcTextSize(footerLabel.c_str()).x+24.0f);
+        const float buttonWidth=std::max(UiScaled(models?150.0f:190.0f),ImGui::CalcTextSize(footerLabel.c_str()).x+UiScaled(24.0f));
         const std::string footerText=status.empty()?selectedText:status;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(EllipsizeText(footerText,compactFooter?footerWidth-buttonWidth-16.0f:footerWidth).c_str());
+        ImGui::TextUnformatted(EllipsizeText(footerText,compactFooter?footerWidth-buttonWidth-UiScaled(16.0f):footerWidth).c_str());
         if(ImGui::IsItemHovered() && ImGui::CalcTextSize(footerText.c_str()).x>ImGui::GetItemRectSize().x) {
             ImGui::BeginTooltip();ImGui::PushTextWrapPos(ImGui::GetFontSize()*30);ImGui::TextUnformatted(footerText.c_str());ImGui::PopTextWrapPos();ImGui::EndTooltip();
         }

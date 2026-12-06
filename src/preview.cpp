@@ -193,6 +193,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
     std::string language;
     // 可选界面主题 classic 或 pearl，覆盖 settings.ini，便于同一份数据对比两套配色。
     std::string theme;
+    // 可选预览画布尺寸（宽x高），用于离线验证 1080p / 2K / 4K 自适应缩放。
+    int previewWidth=1440,previewHeight=960;
     auto searchMode=diva::SearchMode::Songs;
     for(int i=1;i<argc;++i) {
         std::wstring arg=argv[i];
@@ -204,6 +206,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
         else if(arg==L"--query" && i+1<argc) initialQuery=diva::Utf8(argv[++i]);
         else if(arg==L"--language" && i+1<argc) language=diva::Utf8(argv[++i]);
         else if(arg==L"--theme" && i+1<argc) theme=diva::Utf8(argv[++i]);
+        else if(arg==L"--size" && i+1<argc) {
+            const std::string sizeText=diva::Utf8(argv[++i]);
+            const auto sep=sizeText.find_first_of("xX");
+            if(sep!=std::string::npos) {
+                try {
+                    previewWidth=std::clamp(std::stoi(sizeText.substr(0,sep)),640,7680);
+                    previewHeight=std::clamp(std::stoi(sizeText.substr(sep+1)),480,4320);
+                } catch(...) {}
+            }
+        }
         else if(arg==L"--recommendation-demo") {recommendationDemo=true;searchMode=diva::SearchMode::Modules;}
         else if(arg==L"--accessories") searchMode=diva::SearchMode::Accessories;
         else if(arg==L"--hair") searchMode=diva::SearchMode::Hair;
@@ -234,7 +246,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
         host.view.status="预览定位：PVID "+std::to_string(request.pvid)+" / 难度 "+std::to_string(request.difficulty)+" / 风格 "+std::to_string(request.style)+(available?" / 可用":" / 缺失");
     };
     WNDCLASSEXW wc{sizeof(wc)}; wc.lpfnWndProc=PreviewWindow; wc.hInstance=instance; wc.lpszClassName=L"DivaSearchPreview"; wc.hCursor=LoadCursor(nullptr,IDC_ARROW); RegisterClassExW(&wc);
-    HWND window=CreateWindowExW(0,wc.lpszClassName,L"DIVA 游戏内搜索 · 原生预览",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1440,960,nullptr,nullptr,instance,nullptr);
+    const DWORD style=smoke?WS_POPUP:WS_OVERLAPPEDWINDOW;
+    HWND window=CreateWindowExW(0,wc.lpszClassName,L"DIVA 游戏内搜索 · 原生预览",style,CW_USEDEFAULT,CW_USEDEFAULT,previewWidth,previewHeight,nullptr,nullptr,instance,nullptr);
     DXGI_SWAP_CHAIN_DESC desc{}; desc.BufferCount=2; desc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM; desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT; desc.OutputWindow=window; desc.SampleDesc.Count=1; desc.Windowed=TRUE; desc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
     ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context; ComPtr<IDXGISwapChain> chain;
     // 自动截图使用确定性的 WARP 离屏渲染：不显示窗口，不受真实鼠标或其他程序干扰，SSH 会话中也能运行。

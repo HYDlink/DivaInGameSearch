@@ -21,12 +21,13 @@ bool Selector::Submit(Request value,bool available,const Snapshot& snapshot,uint
     if(!snapshot.stable || snapshot.subProc!=ModeProc::Ctrl || (!snapshot.playlistSong && (snapshot.subCurrent!=ModeSub::PvSel || snapshot.subNext!=ModeSub::PlaylistSel))) { message=Trf(Tx::selector_not_ready,{{"details",DescribeSnapshot(snapshot)}}); return false; }
     if(!snapshot.playlistSong && snapshot.mode!=0 && snapshot.mode!=1) { message=Tr(Tx::selector_pv_mode); return false; }
     if(snapshot.visiblePvid<=0 || (!snapshot.playlistSong && snapshot.visibleDifficulty<0)) { message=Trf(Tx::selector_read_failed,{{"details",DescribeSnapshot(snapshot)}}); return false; }
-    request=value; playlist=snapshot.playlistSong; start=phaseTime=now; confirmations=0; phase=Phase::Begin;
+    request=value; playlist=snapshot.playlistSong; start=phaseTime=now; confirmations=0; styleAttempts=0; phase=Phase::Begin;
     original={snapshot.visiblePvid,snapshot.visibleDifficulty,snapshot.style,0};failure.clear();
     message=Tr(Tx::selector_preparing); return true;
 }
 // 中途失败也要尝试返回原选曲，不把用户留在自己触发的播放列表；参数 memory/snapshot/reason/now 为恢复条件。
 void Selector::Abort(Memory& memory,const Snapshot& s,const std::string& reason,uint64_t now) {
+    memory.ClearStyleToggle();
     succeeded=false;
     // 播放列表是用户主动进入的页面，失败时绝不能套用普通选曲的返回菜单协议。
     if(playlist) { phase=Phase::Idle;message=reason+"（"+DescribeSnapshot(s)+"）";return; }
@@ -53,12 +54,28 @@ void Selector::Tick(Memory& memory,uint64_t now) {
     if(phase==Phase::Begin) {
         direct=memory.SupportsDirect();
         if(direct) {
+            if(!playlist && s.style!=request.style) {
+                if(!memory.PrepareStyleSwitch(request)) { Abort(memory,s,Tr(Tx::selector_rejected),now);return; }
+                styleAttempts=0; phase=Phase::SwitchStyle; phaseTime=now; message=Tr(Tx::selector_preparing); return;
+            }
             if(!memory.DirectSelect(request)) { Abort(memory,s,Tr(Tx::selector_rejected),now);return; }
             phase=Phase::Verify;phaseTime=now;message=Tr(Tx::selector_direct_submitted);return;
         }
         if(!memory.Transition(ModeSub::PlaylistSel)) Abort(memory,s,Tr(Tx::selector_menu_failed),now);
         else { phase=Phase::Prepare; phaseTime=now;message=Tr(Tx::selector_refresh_requested); }
         return;
+    }
+    if(phase==Phase::SwitchStyle) {
+        if(s.subCurrent!=ModeSub::PvSel || s.subNext!=ModeSub::PlaylistSel || s.subProc!=ModeProc::Ctrl) { Abort(memory,s,Tr(Tx::selector_left_song_select),now);return; }
+        const uint64_t waitMs=styleAttempts==0?40:80;
+        if(now-phaseTime<waitMs) return;
+        if(s.style==request.style) {
+            memory.ClearStyleToggle();
+            if(!memory.DirectSelect(request)) { Abort(memory,s,Tr(Tx::selector_rejected),now);return; }
+            phase=Phase::Verify;phaseTime=now;message=Tr(Tx::selector_direct_submitted);return;
+        }
+        if(styleAttempts>=3 || !memory.RequestStyleToggle()) { Abort(memory,s,Tr(Tx::selector_rejected),now);return; }
+        ++styleAttempts; phaseTime=now; return;
     }
     if(phase==Phase::Prepare) {
         if(now-phaseTime<100) return;

@@ -24,8 +24,9 @@ struct View {
     std::shared_ptr<PerformanceTrace> performance=std::make_shared<PerformanceTrace>();
     // 报告仅在显式导出时后台写入，不把逐字符日志放进游戏帧。
     std::future<std::string> performanceExport;
-    // 主题切换后写回 settings.ini 的后台结果；不在帧内等待。
+    // 主题与缩放切换后写回 settings.ini 的后台结果；不在帧内等待。
     std::future<bool> themeSave;
+    std::future<bool> scaleSave;
     SearchTiming searchTiming;
     // 界面可变状态；曲库通过后台任务产生不可变快照。
     fs::path home,game;
@@ -52,6 +53,8 @@ struct View {
     int selectedId=0,currentDifficulty=3;
     int shortcut=0x46;
     float fontSize=19, rowHeight=64, opacity=0.97f;
+    // 界面缩放配置：0 表示按游戏分辨率自动缩放（auto），正数为 0.75–3.00 的固定倍率。
+    float uiScale=0;
     // 独立色彩适配：普通 SDR 保留原路径，未知插件可显式指定 hdr10 或 scrgb。
     std::string uiOutputMode="auto";
     // HDR 界面白亮度，0 为按实际 Luma 配置自动解析；正数为玩家明确指定的尼特值。
@@ -62,6 +65,8 @@ struct View {
     bool requestEnter=false,requestEscape=false,fontDirty=false;
     // 主题改变后在下一帧开始前重新套用样式；不重建字体图集。
     bool styleDirty=false;
+    // 分辨率或缩放倍率改变后，下一帧把主窗口重新居中并适配到当前屏幕。
+    bool windowLayoutDirty=false;
     // 连按 Enter 的按下时刻与跨页标记；enterPvid/enterRevision 为第一下实际定位的目标，第二下必须一致。
     uint64_t enterPressTick=0,enterGuardUntil=0,enterRevision=0;
     int enterPvid=0;
@@ -134,7 +139,9 @@ struct View {
     void ReloadStyle();
     // 切换珍珠白／深色主题，下一帧生效，并在后台把 ui_theme 写回 settings.ini。
     void ToggleTheme();
+    // 循环切换界面缩放档位，下一帧生效，并在后台把 ui_scale 写回 settings.ini。
+    void CycleUiScale();
 };
-// 初始化共享字体和色彩；参数 size 为初始字体大小。
-void SetupStyle(float size);
+// 初始化共享字体和色彩；参数 size/scale 为 1080p 基准字号和当前缩放倍率。
+void SetupStyle(float size,float scale=1.0f);
 }

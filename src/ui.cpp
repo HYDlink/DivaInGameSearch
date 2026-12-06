@@ -210,6 +210,17 @@ void View::ReloadStyle() {
                 std::string themeName;std::istringstream(value)>>themeName;
                 if(const auto theme=ParseUiTheme(themeName); theme && *theme!=CurrentUiTheme()) {SetUiTheme(*theme);styleDirty=true;}
             }
+            if(key=="ui_scale") {
+                std::string scaleValue;std::istringstream(value)>>scaleValue;
+                if(scaleValue=="auto") { if(uiScale!=0.0f) {uiScale=0.0f;fontDirty=true;styleDirty=true;windowLayoutDirty=true;} }
+                else {
+                    const float parsed=std::stof(scaleValue);
+                    if(std::isfinite(parsed) && parsed>0.0f) {
+                        const float clamped=std::clamp(parsed,kUiScaleMin,kUiScaleMax);
+                        if(std::abs(clamped-uiScale)>=0.005f) {uiScale=clamped;fontDirty=true;styleDirty=true;windowLayoutDirty=true;}
+                    }
+                }
+            }
             if(key=="ui_color_output") {
                 std::string outputMode;std::istringstream(value)>>outputMode;
                 if(outputMode=="auto" || outputMode=="sdr" || outputMode=="hdr10" || outputMode=="scrgb") uiOutputMode=outputMode;
@@ -252,21 +263,35 @@ void View::ToggleTheme() {
         return WriteSettingValue(path,"ui_theme",value);
     });
 }
-// 按界面语言选择字体并套用当前界面主题；参数 size 为基准字号。
+void View::CycleUiScale() {
+    const auto display=ImGui::GetIO().DisplaySize;
+    uiScale=CycleUiScaleSetting(uiScale,display.x,display.y);
+    SetUiScale(ResolveUiScale(uiScale,display.x,display.y));
+    fontDirty=true;styleDirty=true;windowLayoutDirty=true;
+    scaleSave=searchExecutor->Submit([path=home/"settings.ini",value=FormatUiScaleSetting(uiScale)] {
+        return WriteSettingValue(path,"ui_scale",value);
+    });
+}
+// 按界面语言与当前缩放倍率选择字体并套用当前界面主题；参数 size/scale 为 1080p 基准字号与缩放倍率。
 // 难度色块专用字体：微软雅黑 UI 的数字，按 19px 正文时为 20px，与参照图一致；当前难度改用同字号的粗体。未找到时回退正文字体。
 static ImFont* difficultyFont=nullptr;
 static ImFont* difficultyBoldFont=nullptr;
 // 歌曲表难度与 PVID 列名专用字体：微软雅黑 UI，按 19px 正文时为 17px；按实际字号栅格化，不靠缩放，字形底部不会被吃掉。
 static ImFont* headerFont=nullptr;
-void SetupStyle(float size) {
+void SetupStyle(float size,float scale) {
+    SetUiScale(scale);
+    const float effectiveScale=CurrentUiScale();
+    const float pixelSize=std::clamp(std::round(size*effectiveScale),12.0f,64.0f);
     auto& io=ImGui::GetIO(); io.IniFilename=nullptr; io.LogFilename=nullptr;
     // 下拉框弹层内用方向键选择；搜索框内方向键由列表统一处理。
     io.ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags|=ImGuiConfigFlags_NoMouseCursorChange;
     static ImVector<ImWchar> ranges;
-    ImFontGlyphRangesBuilder builder;
-    builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
-    builder.AddRanges(io.Fonts->GetGlyphRangesJapanese()); builder.AddText("★☆·—↑↓←→…"); builder.BuildRanges(&ranges);
+    if(ranges.empty()) {
+        ImFontGlyphRangesBuilder builder;
+        builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
+        builder.AddRanges(io.Fonts->GetGlyphRangesJapanese()); builder.AddText("★☆·—↑↓←→…"); builder.BuildRanges(&ranges);
+    }
     wchar_t windows[MAX_PATH]{}; GetWindowsDirectoryW(windows,MAX_PATH);
     const auto fonts=fs::path(windows)/"Fonts";
     const auto yahei=fonts/"msyh.ttc";
@@ -274,13 +299,16 @@ void SetupStyle(float size) {
     const bool chinese=CurrentLocale()=="zh-CN";
     const std::vector<fs::path> candidates=chinese?std::vector<fs::path>{yahei,fonts/"YuGothM.ttc",fonts/"meiryo.ttc"}:std::vector<fs::path>{fonts/"YuGothM.ttc",fonts/"meiryo.ttc",yahei};
     const auto primary=std::find_if(candidates.begin(),candidates.end(),[](const fs::path& path){return fs::exists(path);});
+    // 高分屏字号较大时关闭水平 3x 过采样，避免全量中日字体图集占用过多显存和重建时间。
+    ImFontConfig primaryConfig;
+    if(pixelSize>=24.0f) {primaryConfig.OversampleH=1;primaryConfig.OversampleV=1;}
     if(primary==candidates.end()) io.Fonts->AddFontDefault();
     else {
-        io.Fonts->AddFontFromFileTTF(Utf8(primary->wstring()).c_str(),size,nullptr,ranges.Data);
+        io.Fonts->AddFontFromFileTTF(Utf8(primary->wstring()).c_str(),pixelSize,&primaryConfig,ranges.Data);
         // 日文字体缺少部分简体字，中文别名需要时由雅黑补齐。
         if(!chinese && *primary!=yahei && fs::exists(yahei)) {
-            ImFontConfig merge;merge.MergeMode=true;
-            io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),size,&merge,ranges.Data);
+            ImFontConfig merge=primaryConfig;merge.MergeMode=true;
+            io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),pixelSize,&merge,ranges.Data);
         }
     }
     // msyh.ttc 第 2 个字体为微软雅黑 UI；只收录数字和占位破折号，图集开销很小。
@@ -290,20 +318,22 @@ void SetupStyle(float size) {
         if(digits.empty()) {ImFontGlyphRangesBuilder digitBuilder;digitBuilder.AddText("0123456789.—");digitBuilder.BuildRanges(&digits);}
         // 单独栅格化时笔画偏细，略微加深以接近系统 ClearType 下的观感。
         ImFontConfig config;config.FontNo=1;config.RasterizerMultiply=1.15f;
-        const float digitSize=std::round(size*20.0f/19.0f);
+        if(pixelSize>=24.0f) {config.OversampleH=1;config.OversampleV=1;}
+        const float digitSize=std::round(pixelSize*20.0f/19.0f);
         difficultyFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),digitSize,&config,digits.Data);
         if(const auto bold=fonts/"msyhbd.ttc";fs::exists(bold))
             difficultyBoldFont=io.Fonts->AddFontFromFileTTF(Utf8(bold.wstring()).c_str(),digitSize,&config,digits.Data);
         // 列名只有固定英文，收录基本拉丁字符即可。
         ImFontConfig header;header.FontNo=1;
-        headerFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),std::round(size*17.0f/19.0f),&header,io.Fonts->GetGlyphRangesDefault());
+        if(pixelSize>=24.0f) {header.OversampleH=1;header.OversampleV=1;}
+        headerFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),std::round(pixelSize*17.0f/19.0f),&header,io.Fonts->GetGlyphRangesDefault());
     }
     ApplyUiTheme(ImGui::GetStyle());
 }
-// 参数 label/selected/width 为分段名称、当前状态和宽度；保留原生按钮的键盘导航与焦点描边。
+// 参数 label/selected/width 为分段名称、当前状态和基准宽度；保留原生按钮的键盘导航与焦点描边。
 static bool SearchSegment(const char* label,bool selected,float width) {
     // 译文较长时加宽按钮；中文标签不会超过传入的基准宽度。
-    return ThemedTabButton(label,selected,{std::max(width,ImGui::CalcTextSize(label,nullptr,true).x+28),36});
+    return ThemedTabButton(label,selected,{std::max(UiScaled(width),ImGui::CalcTextSize(label,nullptr,true).x+UiScaled(28)),UiScaled(36)});
 }
 // 在固定宽度中省略长标题；参数 text/width 为文本与最大像素宽度。
 // 参数 bold 为真时轻微叠绘加粗，用于选中行曲名。
@@ -316,7 +346,7 @@ static void ClippedText(const std::string& text,float width,bool bold=false) {
         shown+="…";
     }
     ImGui::TextUnformatted(shown.c_str());
-    if(bold) {auto min=ImGui::GetItemRectMin();ImGui::GetWindowDrawList()->AddText({min.x+0.7f,min.y},ImGui::GetColorU32(ImGuiCol_Text),shown.c_str());}
+    if(bold) {auto min=ImGui::GetItemRectMin();ImGui::GetWindowDrawList()->AddText({min.x+0.7f*CurrentUiScale(),min.y},ImGui::GetColorU32(ImGuiCol_Text),shown.c_str());}
 }
 // 绘制行首分组标签，以轻微叠绘加粗并突出操作类别；参数 text 为含冒号的中文标签。
 static void ControlGroupLabel(const char* text) {
@@ -334,8 +364,10 @@ void View::Draw() {
     if(composing || imeGuard || ImGui::GetIO().AppFocusLost || ImGui::IsMouseClicked(ImGuiMouseButton_Right)
         || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) ResetSongBodyClick();
     auto display=ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowSize({std::min(1280.0f,display.x-24),std::min(860.0f,display.y-24)},ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos({display.x/2,display.y/2},ImGuiCond_FirstUseEver,{0.5f,0.5f});
+    const ImGuiCond windowCond=windowLayoutDirty?ImGuiCond_Always:ImGuiCond_FirstUseEver;
+    windowLayoutDirty=false;
+    ImGui::SetNextWindowSize({std::min(UiScaled(1280.0f),std::max(UiScaled(360.0f),display.x-UiScaled(24.0f))),std::min(UiScaled(860.0f),std::max(UiScaled(280.0f),display.y-UiScaled(24.0f)))},windowCond);
+    ImGui::SetNextWindowPos({display.x/2,display.y/2},windowCond,{0.5f,0.5f});
     ImGui::SetNextWindowBgAlpha(opacity);
     std::string windowName;
     if(!ImGui::Begin(ThemedWindowName(Tr(Tx::app_title),windowName),&open,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings)) { ImGui::End(); return; }
@@ -348,17 +380,27 @@ void View::Draw() {
     }
     if(tabMove && !composing && !imeGuard) {const int step=tabMove;tabMove=0;CycleMode(step);}
     // 模型、发型、自定义道具是原生自定义父页下的三个同级入口，搜索面板分别保存条件；性能诊断不面向玩家开放。
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ThemedTabOverhang(36));
+    const float tabHeight=UiScaled(36.0f),tabGap=UiScaled(4.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ThemedTabOverhang(tabHeight));
     if(SearchSegment((std::string(Tr(Tx::tab_songs))+"##领域").c_str(),mode==SearchMode::Songs,100)) SetMode(SearchMode::Songs);
-    ImGui::SameLine(0,4); if(SearchSegment((std::string(Tr(Tx::tab_modules))+"##领域").c_str(),mode==SearchMode::Modules,100)) SetMode(SearchMode::Modules);
-    ImGui::SameLine(0,4); if(SearchSegment((std::string(Tr(Tx::tab_hair))+"##领域").c_str(),mode==SearchMode::Hair,100)) SetMode(SearchMode::Hair);
-    ImGui::SameLine(0,4); if(SearchSegment((std::string(Tr(Tx::tab_accessories))+"##领域").c_str(),mode==SearchMode::Accessories,128)) SetMode(SearchMode::Accessories);
-    // 主题切换靠右放在标签行，显示当前主题；空间不足时紧跟最后一个标签。
+    ImGui::SameLine(0,tabGap); if(SearchSegment((std::string(Tr(Tx::tab_modules))+"##领域").c_str(),mode==SearchMode::Modules,100)) SetMode(SearchMode::Modules);
+    ImGui::SameLine(0,tabGap); if(SearchSegment((std::string(Tr(Tx::tab_hair))+"##领域").c_str(),mode==SearchMode::Hair,100)) SetMode(SearchMode::Hair);
+    ImGui::SameLine(0,tabGap); if(SearchSegment((std::string(Tr(Tx::tab_accessories))+"##领域").c_str(),mode==SearchMode::Accessories,128)) SetMode(SearchMode::Accessories);
+    // 缩放与主题切换靠右放在标签行，空间不足时紧跟最后一个标签。
     {
-        const std::string label=Trf(Tx::tab_theme,{{"name",Tr(CurrentUiTheme()==UiTheme::Pearl?Tx::tab_theme_pearl:Tx::tab_theme_classic)}})+"###theme-toggle";
-        const float width=ImGui::CalcTextSize(label.c_str(),nullptr,true).x+40;
-        ImGui::SameLine(0,12);ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),ImGui::GetWindowContentRegionMax().x-width));
-        if(ThemedSecondaryButton(label.c_str(),{width,36})) ToggleTheme();
+        const int percent=static_cast<int>(std::lround(CurrentUiScale()*100.0f));
+        const std::string scaleLabel=(uiScale<=0.0f?std::string(Tr(Tx::tab_scale_auto)):Trf(Tx::tab_scale_value,{{"percent",std::to_string(percent)}}))+"###scale-toggle";
+        const std::string themeLabel=Trf(Tx::tab_theme,{{"name",Tr(CurrentUiTheme()==UiTheme::Pearl?Tx::tab_theme_pearl:Tx::tab_theme_classic)}})+"###theme-toggle";
+        const float buttonPad=UiScaled(34.0f),buttonGap=UiScaled(8.0f);
+        const float scaleWidth=ImGui::CalcTextSize(scaleLabel.c_str(),nullptr,true).x+buttonPad;
+        const float themeWidth=ImGui::CalcTextSize(themeLabel.c_str(),nullptr,true).x+buttonPad;
+        const float rightTotal=scaleWidth+buttonGap+themeWidth;
+        ImGui::SameLine(0,UiScaled(12.0f));
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),ImGui::GetWindowContentRegionMax().x-rightTotal));
+        if(ThemedSecondaryButton(scaleLabel.c_str(),{scaleWidth,tabHeight})) CycleUiScale();
+        if(ImGui::IsItemHovered()) ImGui::SetTooltip("%s",Trf(Tx::tab_scale_tip,{{"percent",std::to_string(percent)}}).c_str());
+        ImGui::SameLine(0,buttonGap);
+        if(ThemedSecondaryButton(themeLabel.c_str(),{themeWidth,tabHeight})) ToggleTheme();
         if(ImGui::IsItemHovered()) ImGui::SetTooltip("%s",Tr(Tx::tab_theme_tip));
     }
     ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
@@ -392,7 +434,7 @@ void View::Draw() {
     const char* difficulties[]={"EASY","NORMAL","HARD","EXTREME","EXTRA EXTREME"};
     const char* sorts[]={Tr(Tx::sort_relevance),Tr(Tx::sort_pvid_asc),Tr(Tx::sort_name),Tr(Tx::sort_level_desc),Tr(Tx::sort_level_asc)};
     ControlGroupLabel(Tr(Tx::filter_label));
-    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_pack)); ImGui::SameLine(); ImGui::SetNextItemWidth(230);
+    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_pack)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(230.0f));
     const std::string packPreview=query.pack.empty()?Tr(Tx::filter_all_sources):catalog?PackFilterLabel(*catalog,query.pack,query.style):query.pack;
     if(ImGui::BeginCombo("##曲包筛选",packPreview.c_str())) {
         if(ImGui::Selectable(Tr(Tx::filter_all_sources),query.pack.empty())) { query.pack.clear(); dirty=true; }
@@ -405,16 +447,16 @@ void View::Draw() {
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_style)); ImGui::SameLine(); ImGui::SetNextItemWidth(170);
+    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_style)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(170.0f));
     if(ImGui::Combo("##风格筛选",&query.style,styles,3)) dirty=true;
-    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_difficulty)); ImGui::SameLine(); ImGui::SetNextItemWidth(165);
+    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_difficulty)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(165.0f));
     if(ImGui::BeginCombo("##难度筛选",query.difficulty<0?Tr(Tx::filter_all_difficulties):difficulties[query.difficulty])) {
         if(ImGui::Selectable(Tr(Tx::filter_all_difficulties),query.difficulty<0)) { query.difficulty=-1; dirty=true; }
         for(int d=0;d<5;++d) if(ImGui::Selectable(difficulties[d],query.difficulty==d)) { query.difficulty=d; dirty=true; }
         ImGui::EndCombo();
     }
     ControlGroupLabel(Tr(Tx::sort_label));
-    ImGui::SetNextItemWidth(190); if(ImGui::Combo("##结果排序",&query.sort,sorts,5)) dirty=true;
+    ImGui::SetNextItemWidth(UiScaled(190.0f)); if(ImGui::Combo("##结果排序",&query.sort,sorts,5)) dirty=true;
     ImGui::SameLine(); if(ImGui::Button(Tr(Tx::song_refresh))) Refresh();
     ImGui::SameLine(); if(ImGui::Button(Tr(Tx::song_reload_style))) ReloadStyle();
     // Enter 跳过防抖，但仍不等待后台；查询完成后才提交最新结果。
@@ -455,13 +497,13 @@ void View::Draw() {
     const float lineGap=std::round(4*unit);
     // 第二行（别名 · 来源）与曲名同字号，信息同等重要。
     const float nameBlock=ImGui::GetTextLineHeight()*2+lineGap;
-    const float songRow=std::max(rowHeight,nameBlock+cellPadding.y*2);
+    const float songRow=std::max(UiScaled(rowHeight),nameBlock+cellPadding.y*2);
     const float cellContent=songRow-cellPadding.y*2;
     // 结果由搜索框方向键操作，不进入键盘焦点。
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav,true);
     const bool playlistSongOnly=songLocateWithoutChart && songLocateWithoutChart();
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,cellPadding);
-    const bool tableOpen=ImGui::BeginTable("歌曲列表",7,ImGuiTableFlags_ScrollY|ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerH, {0,ImGui::GetContentRegionAvail().y-62});
+    const bool tableOpen=ImGui::BeginTable("歌曲列表",7,ImGuiTableFlags_ScrollY|ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerH, {0,std::max(UiScaled(120.0f),ImGui::GetContentRegionAvail().y-UiScaled(62.0f))});
     ImGui::PopStyleVar();
     if(tableOpen) {
         const float scroll=ImGui::GetScrollY();
@@ -499,7 +541,7 @@ void View::Draw() {
             // 珍珠白主题在选中行首加初音青指示条；深色主题的指示色透明，不绘制。
             if(song.id==selectedId && (Palette().songSelectedIndicator>>IM_COL32_A_SHIFT)) {
                 const auto padding=cellPadding;
-                const ImVec2 barMin(pos.x-padding.x,pos.y-padding.y),barMax(barMin.x+4,barMin.y+songRow);
+                const ImVec2 barMin(pos.x-padding.x,pos.y-padding.y),barMax(barMin.x+UiScaled(4.0f),barMin.y+songRow);
                 // 表格单元格裁剪不含左内边距，单独放开到指示条范围。
                 ImGui::PushClipRect(barMin,barMax,false);
                 ImGui::GetWindowDrawList()->AddRectFilled(barMin,barMax,Palette().songSelectedIndicator);
@@ -538,7 +580,7 @@ void View::Draw() {
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive,tint.active);
                 ImGui::PushStyleColor(ImGuiCol_Border,tint.border);
                 bool selected=song.id==selectedId && d==currentDifficulty;
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,selected?2.0f:1.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,selected?std::max(2.0f,UiScaled(2.0f)):std::max(1.0f,UiScaled(1.0f)));
                 char label[40]; if(c.available) snprintf(label,sizeof(label),"%.1f",c.level); else snprintf(label,sizeof(label),"—");
                 ImGui::BeginDisabled(!c.available && !playlistSongOnly);
                 ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x+(ImGui::GetContentRegionAvail().x-chip.x)*0.5f,pos.y+(cellContent-chip.y)*0.5f});

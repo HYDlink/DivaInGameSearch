@@ -100,7 +100,7 @@ struct CustomizationView {
     int layoutStyle=-1;
     CustomizationDomain layoutDomain=CustomizationDomain::Accessories;
     size_t layoutSlot=~size_t(0);
-    float layoutWidth=-1;
+    float layoutWidth=-1,layoutScale=0;
     std::array<std::map<std::string,size_t>,6> sourceAssociationCounts;
     std::optional<CustomizationKey> hoveredKey;
     std::chrono::steady_clock::time_point hoverSince{};

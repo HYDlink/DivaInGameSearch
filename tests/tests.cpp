@@ -13,7 +13,9 @@ static void Write(const diva::fs::path& path,const std::string& text) { diva::fs
 // 提供可控内存协议，记录阶段调用。
 struct FakeMemory:diva::Memory {
     diva::Snapshot state{true,5,6,1,728,3,0,48,3};
-    int transitions=0,selections=0,failSelections=0; bool fail=false,directEnabled=false;
+    int transitions=0,selections=0,failSelections=0,stylePrepares=0,styleToggles=0,styleClears=0;
+    int availableStyles=3;
+    bool fail=false,directEnabled=false,allowStyleSwitch=false;
     // 返回本帧状态副本。
     diva::Snapshot Read() override { return state; }
     // 记录目标菜单；参数 next 为菜单编号。
@@ -24,6 +26,12 @@ struct FakeMemory:diva::Memory {
     bool SupportsDirect() const override { return directEnabled; }
     // 只模拟目标请求缓存更新，实际高亮仍必须独立读回；参数 request 为目标。
     bool DirectSelect(const diva::Request& request) override { return Select(request); }
+    // 模拟切换难度以刷新 NC 可用风格选项；参数 request 为目标。
+    bool PrepareStyleSwitch(const diva::Request& request) override { ++stylePrepares;if(!allowStyleSwitch || fail) return false; state.visibleDifficulty=request.difficulty;return true; }
+    // 模拟向 NC 注入 F7 切换风格，按可用风格数循环推进。
+    bool RequestStyleToggle() override { ++styleToggles;if(!allowStyleSwitch || fail || availableStyles<=0) return false; state.style=(state.style+1)%availableStyles;return true; }
+    // 记录切换标志清理。
+    void ClearStyleToggle() override { ++styleClears; }
 };
 // 验证 Unicode、读音、全局过滤和排序。
 static void TestSearch() {
@@ -84,6 +92,7 @@ static void TestSearch() {
 // 验证真实格式 priority、enabled、include、字段覆盖与 NC 继承；参数 root 为本项目根目录。
 static void TestCatalog(const diva::fs::path& root) {
     using namespace diva; auto test=root/L"tests/runtime";
+    std::error_code ec; fs::remove_all(test,ec);
     fs::create_directories(test); auto h=test/L"home",g=test/L"game";
     Write(h/L"data/base_pv_db.txt","pv_001.song_name=原名\npv_001.song_name_reading=あいう\npv_001.difficulty.extreme.length=1\npv_001.difficulty.extreme.0.script_file_name=rom/script/base.dsc\npv_001.difficulty.extreme.0.level=PV_LV_08_5\n");
     Write(g/L"config.toml","enabled=true\nmods='mods'\npriority=['高','禁用','低','NC']\n");
@@ -128,10 +137,38 @@ static void TestCatalog(const diva::fs::path& root) {
     Write(g/L"mods/低/rom/mod_pv_db.txt","pv_001.difficulty.extreme.0.script_file_name=rom/script/nonexistent.dsc\n");
     auto missing=LoadCatalog(h,g);Check(!missing.songs[0].charts[0][3].available,"陌生脚本被无条件当作CPK内原版谱面");
     Check(SaveFavorites(h/L"favorites.txt",{1,637}) && LoadFavorites(h/L"favorites.txt").size()==2,"收藏持久化失败");
-    Write(g/L"mods/高/子目录/rom/mod_pv_db.txt","pv_001.song_name=重建名称\npv_001.difficulty.extreme.length=0\n");
+    // 验证曲目别名双文件机制：首次自动生成、不覆盖用户文件、新增PVID更新参照表、附加别名与中文Mod译名共存。
+    auto readAll=[](const fs::path& p){ std::ifstream in(p,std::ios::binary); return std::string(std::istreambuf_iterator<char>(in),{}); };
+    const auto aliasUser=h/L"song_aliases.toml",aliasRef=h/L"song_aliases_reference.toml";
+    Check(fs::exists(aliasUser) && fs::exists(aliasRef),"首次加载未自动生成曲目别名用户表与参照表");
+    Check(readAll(aliasUser).find("[song]")!=std::string::npos && readAll(aliasRef).find("1 = \"\"")!=std::string::npos,"曲目别名模板缺少[song]或PVID行");
+    const std::string customAliases="[song]\n1 = \"自定义别名|别名二\"\n99999 = \"未知曲目\"\n";
+    Write(aliasUser,customAliases);
+    auto withAliases=LoadCatalog(h,g);
+    Check(readAll(aliasUser)==customAliases,"二次加载意外覆盖了用户曲目别名表");
+    Check(withAliases.songs[0].name=="实际名称","曲目别名不应替换歌曲主标题");
+    Check(withAliases.songs[0].aliases.find("自定义别名|别名二")!=std::string::npos,"用户曲目别名未生效");
+    Check(!Search(withAliases,Query{"自定义别名"},{}).empty() && !Search(withAliases,Query{"别名二"},{}).empty(),"用户曲目多别名检索失败");
+    Write(g/L"mods/高/子目录/rom/mod_pv_db.txt","pv_001.song_name=重建名称\npv_001.difficulty.extreme.length=0\npv_999.song_name=新增曲目\npv_999.difficulty.normal.length=1\npv_999.difficulty.normal.0.level=PV_LV_05_0\npv_999.difficulty.normal.0.script_file_name=rom/script/pv_001_hard.dsc\n");
     auto changed=LoadCatalog(h,g);
     Check(changed.songs[0].name=="重建名称" && !changed.songs[0].charts[0][3].available,"索引刷新未丢弃过期字段");
     Check(changed.configurationKey!=c.configurationKey,"数据库变化未改变启动指纹");
+    Check(readAll(aliasRef).find("999 = \"\"")!=std::string::npos,"新增曲目未同步到自动参照表");
+    Check(readAll(aliasUser)==customAliases,"新增曲目刷新时意外改写了用户别名表");
+    Write(aliasUser,"[song\n1 = \"broken\"");
+    auto broken=LoadCatalog(h,g);
+    Check(!broken.songs.empty() && broken.songs[0].name=="重建名称","非法曲目别名表语法影响了基础曲库加载");
+    Check(readAll(aliasUser)=="[song\n1 = \"broken\"","非法语法时不应改写用户别名表");
+    // 验证 New Classics 专属 mod_nc_pv_db.txt：启用 NC 时加载，禁用 NC 时不加载。
+    Write(g/L"mods/高/子目录/rom/mod_nc_pv_db.txt","pv_10033.song_name=【PD2】NC独占曲目\npv_10033.difficulty.hard.length=1\npv_10033.difficulty.hard.0.script_file_name=rom/script/mod.dsc\npv_10033.difficulty.hard.0.level=PV_LV_06_5\n");
+    auto withNcPvdb=LoadCatalog(h,g);
+    Query ncPvdbQuery; ncPvdbQuery.text="PD2";
+    auto ncPvdbHits=Search(withNcPvdb,ncPvdbQuery,{});
+    Check(ncPvdbHits.size()==1 && withNcPvdb.songs[ncPvdbHits[0].index].id==10033 && withNcPvdb.songs[ncPvdbHits[0].index].source=="高优先级","启用 NC 时未读取 mod_nc_pv_db.txt");
+    Check(readAll(aliasRef).find("10033 = \"\"")!=std::string::npos,"mod_nc_pv_db.txt 新增曲目未同步到参照表");
+    Write(g/L"mods/NC/config.toml","enabled=false\ninclude=['.']\ndll=['NewClassics.dll']\n");
+    auto withoutNcPvdb=LoadCatalog(h,g);
+    Check(Search(withoutNcPvdb,ncPvdbQuery,{}).empty(),"禁用 NC 时不应加载 mod_nc_pv_db.txt");
 }
 // 验证跨帧等待、拒绝、超时和独立读回。
 static void TestSelector() {
@@ -181,6 +218,29 @@ static void TestSelector() {
     Check(playlist.succeeded && list.transitions==0,"播放列表独立高亮未确认");
     list.state.visiblePvid=48;Check(playlist.Submit(hard,true,list.state,16000),"播放列表二次请求未接受");
     list.state.playlistSong=false;playlist.Tick(list,16001);Check(!playlist.Busy() && list.transitions==0 && list.selections==1,"退出歌曲选择后仍执行定位或切换菜单");
+    // 验证 New Classics 跨风格自动切换：街机 -> 家用机（1 次切换）、街机 -> 混合（2 次切换）以及目标风格不可用时安全拒绝。
+    FakeMemory consoleMem;Selector consoleSel;consoleMem.directEnabled=true;consoleMem.allowStyleSwitch=true;consoleMem.state={true,5,6,1,728,3,0,48,2};
+    Request consoleReq{5,2,1,3};
+    Check(consoleSel.Submit(consoleReq,true,consoleMem.state,17000),"跨风格主机定位请求未接受");
+    consoleSel.Tick(consoleMem,17001);Check(consoleMem.stylePrepares==1 && consoleMem.styleToggles==0 && consoleMem.selections==0,"跨风格切换未先准备难度与列表");
+    consoleSel.Tick(consoleMem,17050);Check(consoleMem.styleToggles==1 && consoleMem.state.style==1 && consoleMem.selections==0,"跨风格未触发游戏风格切换");
+    consoleSel.Tick(consoleMem,17140);Check(consoleMem.selections==1 && consoleMem.transitions==0,"风格匹配后未在原界面提交定位");
+    consoleMem.state.visiblePvid=5;consoleMem.state.visibleDifficulty=2;
+    consoleSel.Tick(consoleMem,17250);consoleSel.Tick(consoleMem,17260);consoleSel.Tick(consoleMem,17270);
+    Check(!consoleSel.Busy() && consoleSel.succeeded && consoleMem.state.style==1,"主机风格自动切换定位未确认成功");
+    FakeMemory mixedMem;Selector mixedSel;mixedMem.directEnabled=true;mixedMem.allowStyleSwitch=true;mixedMem.state={true,5,6,1,728,3,0,48,2};
+    Request mixedReq{5,2,2,4};
+    Check(mixedSel.Submit(mixedReq,true,mixedMem.state,18000),"跨风格混合定位请求未接受");
+    mixedSel.Tick(mixedMem,18001);mixedSel.Tick(mixedMem,18050);mixedSel.Tick(mixedMem,18140);mixedSel.Tick(mixedMem,18230);
+    Check(mixedMem.styleToggles==2 && mixedMem.state.style==2 && mixedMem.selections==1,"混合风格二次切换定位失败");
+    mixedMem.state.visiblePvid=5;mixedMem.state.visibleDifficulty=2;
+    mixedSel.Tick(mixedMem,18340);mixedSel.Tick(mixedMem,18350);mixedSel.Tick(mixedMem,18360);
+    Check(!mixedSel.Busy() && mixedSel.succeeded,"混合风格自动切换定位未确认成功");
+    FakeMemory unavailableMem;Selector unavailableSel;unavailableMem.directEnabled=true;unavailableMem.allowStyleSwitch=true;unavailableMem.availableStyles=2;
+    unavailableMem.state={true,5,6,1,728,3,0,48,2};
+    Check(unavailableSel.Submit(mixedReq,true,unavailableMem.state,19000),"不可用风格测试请求未接受");
+    unavailableSel.Tick(unavailableMem,19001);unavailableSel.Tick(unavailableMem,19050);unavailableSel.Tick(unavailableMem,19140);unavailableSel.Tick(unavailableMem,19230);unavailableSel.Tick(unavailableMem,19320);
+    Check(unavailableMem.styleToggles==3 && unavailableMem.styleClears>=1 && !unavailableSel.succeeded,"目标风格不存在时未在三次尝试后安全中止");
 }
 // 运行全部原生测试；参数 argc/argv 提供本项目根目录以约束夹具输出。
 int wmain(int argc,wchar_t** argv) {

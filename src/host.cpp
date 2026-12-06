@@ -274,6 +274,7 @@ bool Host::Attach(IDXGISwapChain* chain,ID3D11Device* newDevice,ID3D11DeviceCont
         ResetInputState("图形设备或窗口重绑");
         ClearPreviewTextures();
         uiColorRenderer.Reset();lastUiColorDiagnostic.clear();
+        lastDisplayWidth=lastDisplayHeight=0;lastBufferWidth=lastBufferHeight=0;appliedUiScale=0.0f;view.windowLayoutDirty=true;
         ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); initialized=false;
         if(previous && (WNDPROC)GetWindowLongPtrW(window,GWLP_WNDPROC)==SearchWndProc) {
             SetWindowLongPtrW(window,GWLP_WNDPROC,(LONG_PTR)previous);previous=nullptr;
@@ -467,18 +468,40 @@ void Host::Frame(IDXGISwapChain* chain) {
     // 关闭后持续隔离仍按住的按键和鼠标，不能仅靠固定延迟放行，避免 Enter 长按开始演奏。
     UpdateInputCapture(GetTickCount64());
     if(!view.open && !preview) return;
-    if(view.fontDirty) {
-        ImGui_ImplDX11_InvalidateDeviceObjects(); ImGui::GetIO().Fonts->Clear(); SetupStyle(view.fontSize); view.fontDirty=false; view.styleDirty=false;
-    }
-    if(view.styleDirty) { ApplyUiTheme(ImGui::GetStyle()); view.styleDirty=false; }
-    // 每帧读取真实后缓冲：游戏更改渲染分辨率时，客户区不一定同步变化。
-    // UI 与鼠标继续使用 Win32 客户区坐标，只有 DX11 视口和裁剪转换到后缓冲像素。
+    // 每帧读取真实后缓冲与 Win32 客户区：游戏内改分辨率时自动重算缩放并重新居中，避免窗口偏出屏幕或缩成旧尺寸。
     ID3D11Texture2D* buffer=nullptr;
     if(FAILED(chain->GetBuffer(0,IID_PPV_ARGS(&buffer)))) return;
     D3D11_TEXTURE2D_DESC bufferDesc{};buffer->GetDesc(&bufferDesc);buffer->Release();
+    RECT clientRect{};
+    if(!GetClientRect(window,&clientRect)) return;
+    const int clientWidth=clientRect.right-clientRect.left,clientHeight=clientRect.bottom-clientRect.top;
+    if(clientWidth<=0 || clientHeight<=0 || !bufferDesc.Width || !bufferDesc.Height) return;
+    const float targetScale=ResolveUiScale(view.uiScale,static_cast<float>(clientWidth),static_cast<float>(clientHeight));
+    const bool resolutionChanged=clientWidth!=lastDisplayWidth || clientHeight!=lastDisplayHeight
+        || bufferDesc.Width!=lastBufferWidth || bufferDesc.Height!=lastBufferHeight;
+    if(resolutionChanged) {
+        if(lastDisplayWidth>0 && lastDisplayHeight>0) view.windowLayoutDirty=true;
+        lastDisplayWidth=clientWidth;lastDisplayHeight=clientHeight;
+        lastBufferWidth=bufferDesc.Width;lastBufferHeight=bufferDesc.Height;
+        if(diagnostic) diagnostic("界面分辨率：客户区 "+std::to_string(clientWidth)+"x"+std::to_string(clientHeight)
+            +"，后缓冲 "+std::to_string(bufferDesc.Width)+"x"+std::to_string(bufferDesc.Height)
+            +"，缩放 "+std::to_string(static_cast<int>(std::lround(targetScale*100.0f)))+"%（配置="+FormatUiScaleSetting(view.uiScale)+"）");
+    }
+    if(std::abs(targetScale-appliedUiScale)>=0.005f) {
+        appliedUiScale=targetScale;
+        SetUiScale(targetScale);
+        view.fontDirty=true;view.styleDirty=true;view.windowLayoutDirty=true;
+    }
+    if(view.fontDirty) {
+        ImGui_ImplDX11_InvalidateDeviceObjects(); ImGui::GetIO().Fonts->Clear();
+        SetupStyle(view.fontSize,appliedUiScale>0.0f?appliedUiScale:targetScale);
+        view.fontDirty=false; view.styleDirty=false;
+    }
+    if(view.styleDirty) { ApplyUiTheme(ImGui::GetStyle()); view.styleDirty=false; }
+    // UI 与鼠标继续使用 Win32 客户区坐标，只有 DX11 视口和裁剪转换到后缓冲像素。
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     auto& io=ImGui::GetIO();
-    if(io.DisplaySize.x<=0 || io.DisplaySize.y<=0 || !bufferDesc.Width || !bufferDesc.Height) return;
+    if(io.DisplaySize.x<=0 || io.DisplaySize.y<=0) return;
     io.DisplayFramebufferScale={bufferDesc.Width/io.DisplaySize.x,bufferDesc.Height/io.DisplaySize.y};
     ImGui::NewFrame();
     {PerformanceStageScope stage(view.performance->current.draw);view.Draw();ImGui::Render();}
@@ -529,6 +552,8 @@ void Host::Shutdown() {
     // 游戏帧和 DllMain 不调用 Shutdown，不能把这些等待挪到游戏生命周期回调。
     if(view.pending.valid()) view.pending.wait();
     if(view.searching.valid()) view.searching.wait();
+    if(view.themeSave.valid()) view.themeSave.wait();
+    if(view.scaleSave.valid()) view.scaleSave.wait();
     if(view.customization.pending.valid()) view.customization.pending.wait();
     if(view.customization.searching.valid()) view.customization.searching.wait();
     if(moduleAssetsBuilding.valid()) {

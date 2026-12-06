@@ -4,17 +4,34 @@
 #include "native_memory.h"
 #include <detours.h>
 #include <Psapi.h>
+#include <atomic>
 #include <vector>
 #include <cstring>
 
 namespace diva {
 using namespace native;
 using InputFn=void*(__fastcall*)(int);
+using ButtonTappedFn=bool(__fastcall*)(void*,int);
 static InputFn originalInput=nullptr;
+static ButtonTappedFn originalButtonTapped=nullptr;
+static std::atomic<bool> pendingStyleToggle{false};
 // 在原有输入链之后返回空玩家状态；参数 player 为游戏请求玩家编号。
 static void* __fastcall FilterInput(int player) {
     if(App().captures.load(std::memory_order_relaxed)) return originalInput(1);
     return originalInput(player);
+}
+// 仅在主动切换游戏风格时向 New Classics 注入一次 F7 按键触发；参数 state/key 为输入对象与游戏按键号。
+static bool __fastcall FilterButtonTapped(void* state,int key) {
+    if(key==kGameStyleToggleKey && pendingStyleToggle.exchange(false,std::memory_order_acq_rel)) return true;
+    return originalButtonTapped(state,key);
+}
+// 安全调用 New Classics 导出的当前风格查询函数；参数 fn 为 GetStateGameStyle 导出地址。
+static bool ReadNcGameStyle(int(__cdecl* fn)(),int& outStyle) {
+    __try {
+        int value=fn();
+        if(value>=0 && value<=2) { outStyle=value; return true; }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return false;
 }
 // 调用已按 PC 上游与构建核对的列表重建函数；参数 address/object 为入口和实际任务。
 static bool CreateNativeList(uintptr_t address,uintptr_t object) {
@@ -76,7 +93,20 @@ void GameMemory::Initialize() {
         int candidate=0;
         if(ReadAt(base+rva::kLastSelectPvId+kEdenDataOffset,candidate) && candidate>0 && candidate<10000000) dataOffset=kEdenDataOffset;
     }
-    styleAddress=0; styleWindowAddress=0; preferredStyleOffset=0;
+    ncGetGameStyle=nullptr; buttonTappedReady=false; pendingStyleToggle.store(false,std::memory_order_relaxed);
+    ResolveNcStyleApi();
+    // 链式安装按键触发 Hook，用于跨风格定位时触发 New Classics 原生风格切换；失败不影响街机定位。
+    const uintptr_t tappedEntry=base+rva::kInputIsButtonTapped;
+    MEMORY_BASIC_INFORMATION tappedPage{};
+    if(VirtualQuery((void*)tappedEntry,&tappedPage,sizeof(tappedPage)) && tappedPage.State==MEM_COMMIT
+        && (tappedPage.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) {
+        originalButtonTapped=(ButtonTappedFn)tappedEntry;
+        DetourTransactionBegin(); DetourUpdateThread(GetCurrentThread());
+        auto tappedAttach=DetourAttach((PVOID*)&originalButtonTapped,FilterButtonTapped);
+        auto tappedCommit=DetourTransactionCommit();
+        if(tappedAttach==NO_ERROR && tappedCommit==NO_ERROR) buttonTappedReady=true;
+        else originalButtonTapped=nullptr;
+    }
     // 复用歌词项目已在本机使用的 applySel 相对调用，避免沿用其他构建的字段偏移指令地址。
     auto apply=base+rva::kPvSelectorApplySel;unsigned char prefix[19]{};unsigned char opcode=0;int callOffset=0;
     SIZE_T prefixRead=0;
@@ -121,17 +151,24 @@ bool GameMemory::IsSongSearchPage() {
         && ReadAt(base+rva::kPvSelectorSwitch,object) && object && ReadAt(object+pv_selector::kState,state) && state==pv_selector::kStateIdle
         && ReadAt(object+pv_selector::kPvId,pvid) && pvid==snapshot.visiblePvid;
 }
+// 惰性解析 NewClassics.dll 公开导出的当前风格查询函数，兼容任意 Mod 加载顺序。
+bool GameMemory::ResolveNcStyleApi() {
+    if(ncGetGameStyle) return true;
+    HMODULE nc=GetModuleHandleW(L"NewClassics.dll");
+    if(!nc) return false;
+    ncGetGameStyle=reinterpret_cast<NcGetGameStyleFn>(GetProcAddress(nc,"GetStateGameStyle"));
+    return ncGetGameStyle!=nullptr;
+}
 // 获取独立字段和真实选曲对象中的 PVID。
 Snapshot GameMemory::Read() {
     Snapshot s; if(!supported) return s;
     s.supported=true;
     bool ok=ReadAt(base+mode_info::kSubCurrent,s.subCurrent) && ReadAt(base+mode_info::kSubNext,s.subNext) && ReadAt(base+mode_info::kSubProc,s.subProc)
         && ReadAt(base+rva::kLastSelectPvId+dataOffset,s.pvid) && ReadAt(base+rva::kLastSelectDifficulty+dataOffset,s.difficulty);
-    s.style=0; if(styleAddress) ok=ok && ReadAt(styleAddress,s.style);
-    if(styleWindowAddress) {
-        uintptr_t styleWindow=0;int count=0,index=-1;unsigned char option=0;
-        if(ReadAt(styleWindowAddress,styleWindow) && styleWindow && ReadAt(styleWindow,count) && count>0 && count<=4
-            && ReadAt(styleWindow+preferredStyleOffset-8,index) && index>=0 && index<count && ReadAt(styleWindow+4+index,option) && option<=2) s.style=option;
+    s.style=0;
+    if(ResolveNcStyleApi()) {
+        int ncStyle=0;
+        if(ReadNcGameStyle(ncGetGameStyle,ncStyle)) s.style=ncStyle;
     }
     if(!selectorObject && selectorGetter) selectorObject=ReadSelectorObject(selectorGetter);
     int actualDiff=-1,actualExtra=-1;uint64_t mode=0;
@@ -155,7 +192,7 @@ Snapshot GameMemory::Read() {
     s.supported=ok && s.subCurrent>=0 && s.subCurrent<=64 && s.subNext>=0 && s.subNext<=64 && s.style>=0 && s.style<=2;
     auto now=GetTickCount64();
     bool unchanged=s.subCurrent==previous.subCurrent && s.subNext==previous.subNext && s.subProc==previous.subProc
-        && s.visiblePvid==previous.visiblePvid && s.visibleDifficulty==previous.visibleDifficulty && s.mode==previous.mode && s.playlistSong==previous.playlistSong;
+        && s.visiblePvid==previous.visiblePvid && s.visibleDifficulty==previous.visibleDifficulty && s.style==previous.style && s.mode==previous.mode && s.playlistSong==previous.playlistSong;
     if(!unchanged || !stableSince) stableSince=now;
     s.stable=s.supported && unchanged && now-stableSince>=150;
     previous=s;
@@ -169,13 +206,46 @@ bool GameMemory::Transition(int next) {
 }
 // 按协议写入难度、PVID、风格和全曲筛选；参数 request 为已验证动作。
 bool GameMemory::Select(const Request& request) {
-    if(!supported || (!styleAddress && request.style!=0)) return false;
+    if(!supported || (request.style!=0 && !ResolveNcStyleApi())) return false;
     auto s=Read(); if(!s.supported || (s.subCurrent!=ModeSub::PvSel && s.subCurrent!=ModeSub::PlaylistSel)) return false;
     return WriteAt(base+rva::kLastSelectDifficulty+dataOffset,request.difficulty) && WriteAt(base+rva::kLastSelectPvId+dataOffset,request.pvid)
-        && (!styleAddress || WriteAt(styleAddress,request.style)) && WriteAt(base+rva::kLastSelectSortMode+dataOffset,1) && WriteAt(base+rva::kLastSelectSortIndex+dataOffset,pv_selector::kAllSongsSortIndex[1]);
+        && WriteAt(base+rva::kLastSelectSortMode+dataOffset,1) && WriteAt(base+rva::kLastSelectSortIndex+dataOffset,pv_selector::kAllSongsSortIndex[1]);
 }
 // 只要此构建通过启动核查，就坚持原界面路径；失败不会自动把用户送到播放列表。
 bool GameMemory::SupportsDirect() const { return true; }
+// 跨风格切换前先切到目标难度并重建列表，让 New Classics 刷新该难度的可用风格选项；参数 request 为目标。
+bool GameMemory::PrepareStyleSwitch(const Request& request) {
+    if(!supported || !buttonTappedReady || !ResolveNcStyleApi() || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
+    auto snapshot=Read();uintptr_t object=0;int internalState=-1,mode=-1,diff=-1,edition=-1,pvid=-1;
+    if(!snapshot.supported || snapshot.playlistSong || snapshot.subCurrent!=ModeSub::PvSel || snapshot.subNext!=ModeSub::PlaylistSel || snapshot.subProc!=ModeProc::Ctrl
+        || !ReadAt(base+rva::kPvSelectorSwitch,object) || !object || !ReadAt(object+pv_selector::kState,internalState) || internalState!=pv_selector::kStateIdle
+        || !ReadAt(object+pv_selector::kSortMode,mode) || mode<0 || mode>3
+        || !ReadAt(object+pv_selector::kDifficulty,diff) || diff<0 || diff>PvDifficulty::Extreme
+        || !ReadAt(object+pv_selector::kEdition,edition) || edition<0 || edition>PvEdition::Extra
+        || !ReadAt(object+pv_selector::kPvId,pvid) || pvid!=snapshot.visiblePvid) return false;
+    const uintptr_t createFn=base+rva::kCreateSortedPvList;
+    MEMORY_BASIC_INFORMATION info{};
+    if(!VirtualQuery((void*)createFn,&info,sizeof(info)) || info.State!=MEM_COMMIT || !(info.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+    int targetDiff=request.difficulty==kRequestExtraExtreme?PvDifficulty::Extreme:request.difficulty,targetEdition=request.difficulty==kRequestExtraExtreme?PvEdition::Extra:PvEdition::Original;
+    const int all=pv_selector::kAllSongsSortIndex[mode];
+    uintptr_t currentVector=object+pv_selector::kSortedPvLists+(8*mode+2*targetDiff+targetEdition)*pv_selector::kSortedPvListStride;
+    uintptr_t begin=0,end=0;
+    if(!ReadAt(currentVector,begin) || !ReadAt(currentVector+8,end) || end<begin || (end-begin)%pv_selector::kPvDataSize || (end-begin)/pv_selector::kPvDataSize>100000) return false;
+    if(!WriteAt(object+pv_selector::kDifficulty,targetDiff) || !WriteAt(object+pv_selector::kEdition,targetEdition)
+        || !WriteAt(object+pv_selector::kCurPvList,currentVector) || !WriteAt(object+pv_selector::kSortIndices+mode*4,all)
+        || !WriteAt(object+pv_selector::kCurSortIndex,object+pv_selector::kSortIndices+mode*4) || !WriteAt(object+pv_selector::kSortChangeDir,1)) return false;
+    return CreateNativeList(createFn,object);
+}
+// 请求在下一游戏帧向 New Classics 注入一次风格切换按键（F7）。
+bool GameMemory::RequestStyleToggle() {
+    if(!supported || !buttonTappedReady || !ResolveNcStyleApi()) return false;
+    pendingStyleToggle.store(true,std::memory_order_release);
+    return true;
+}
+// 清理尚未消费的风格切换按键请求。
+void GameMemory::ClearStyleToggle() {
+    pendingStyleToggle.store(false,std::memory_order_release);
+}
 // 按 Switch QuickJump 的调用语义配合 PC New Classics 的真实入口，原位重建与高亮；参数 request 为目标。
 bool GameMemory::DirectSelect(const Request& request) {
     if(!supported || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
@@ -207,10 +277,8 @@ bool GameMemory::DirectSelect(const Request& request) {
         MEMORY_BASIC_INFORMATION info{};
         if(!VirtualQuery((void*)function,&info,sizeof(info)) || info.State!=MEM_COMMIT || !(info.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
     }
-    uintptr_t styleWindow=0;
-    if(styleWindowAddress) {
-        if(!ReadAt(styleWindowAddress,styleWindow) || !styleWindow || !WriteAt(styleWindow+preferredStyleOffset,request.style)) return false;
-    } else if(request.style!=0) return false;
+    if(request.style!=0 && (!ResolveNcStyleApi() || snapshot.style!=request.style)) { diagnostic="当前游戏风格尚未切换到目标风格或未检测到 New Classics。";return false; }
+    if(request.style==0 && ResolveNcStyleApi() && snapshot.style!=0) { diagnostic="当前游戏风格尚未切回街机风格。";return false; }
     int targetDiff=request.difficulty==kRequestExtraExtreme?PvDifficulty::Extreme:request.difficulty,targetEdition=request.difficulty==kRequestExtraExtreme?PvEdition::Extra:PvEdition::Original;
     const int all=pv_selector::kAllSongsSortIndex[mode];
     uintptr_t currentVector=object+pv_selector::kSortedPvLists+(8*mode+2*targetDiff+targetEdition)*pv_selector::kSortedPvListStride;
@@ -224,11 +292,10 @@ bool GameMemory::DirectSelect(const Request& request) {
     if(index<0) { diagnostic="目标歌曲不在该风格与难度的实际生效列表中。";return false; }
     if(!WriteAt(object+pv_selector::kPvId,request.pvid) || !WriteAt(base+rva::kLastSelectDifficulty+dataOffset,request.difficulty)
         || !WriteAt(base+rva::kLastSelectPvId+dataOffset,request.pvid) || !WriteAt(base+rva::kLastSelectSortMode+dataOffset,mode)
-        || !WriteAt(base+rva::kLastSelectSortIndex+dataOffset,all) || (styleAddress && !WriteAt(styleAddress,request.style))) return false;
+        || !WriteAt(base+rva::kLastSelectSortIndex+dataOffset,all)) return false;
     if(!RefreshNativeList(functions[1],object)) return false;
     index=FindNativeIndex(object,request.pvid);
     if(index<0 || !HighlightNativeList(functions[2],object+pv_selector::kSelPvList,index)) return false;
-    if(styleWindow) WriteAt<unsigned char>(styleWindow+preferredStyleOffset+6,1);
     diagnostic="已调用 PC 原生列表重建、筛选刷新与高亮入口，没有请求切换顶层菜单。";return true;
 }
 // 返回通过现有游戏构建核查的动态基址；不向未支持构建暴露可写内存入口。

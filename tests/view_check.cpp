@@ -3,6 +3,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -298,6 +299,34 @@ int main(int argc,char** argv) {
         songs.open=true;Draw(songs);const auto beforeOutside=songRequests.size();
         io.AddMousePosEvent(1,1);io.AddMouseButtonEvent(0,true);Draw(songs);io.AddMouseButtonEvent(0,false);Draw(songs);
         Check(!songs.open && songRequests.size()==beforeOutside,"点击窗口外部未关闭搜索或误提交歌曲");
+        {
+            // 分辨率自适应缩放：1080p 为 1.0，2K 约 1.35，4K 为 2.0，带鱼屏按较短边，极小分辨率钳制到 0.75。
+            Check(std::abs(diva::AutoUiScale(1920,1080)-1.0f)<0.001f,"1080p 自动缩放不为 1.0");
+            Check(std::abs(diva::AutoUiScale(2560,1440)-1.35f)<0.001f,"1440p 自动缩放不符合预期");
+            Check(std::abs(diva::AutoUiScale(3840,2160)-2.0f)<0.001f,"4K 自动缩放不为 2.0");
+            Check(std::abs(diva::AutoUiScale(3440,1440)-1.35f)<0.001f,"带鱼屏自动缩放未按高度限制");
+            Check(std::abs(diva::AutoUiScale(1280,720)-0.75f)<0.001f,"720p 自动缩放未钳制到下限 0.75");
+            Check(std::abs(diva::AutoUiScale(0,0)-1.0f)<0.001f,"无效分辨率未回退到 1.0");
+            Check(std::abs(diva::ResolveUiScale(0.0f,3840,2160)-2.0f)<0.001f,"auto 配置未解析到 4K 自动倍率");
+            Check(std::abs(diva::ResolveUiScale(1.75f,3840,2160)-1.75f)<0.001f,"固定倍率配置未生效");
+            Check(std::abs(diva::ResolveUiScale(9.0f,3840,2160)-diva::kUiScaleMax)<0.001f,"超大倍率未钳制");
+            Check(diva::FormatUiScaleSetting(0.0f)=="auto" && diva::FormatUiScaleSetting(1.75f)=="1.75","缩放配置格式化错误");
+            // 4K 档位循环应遍历多个有效档位并最终回到 auto（0）。
+            float step=0.0f;int hops=0;
+            do { step=diva::CycleUiScaleSetting(step,3840,2160); ++hops; } while(step!=0.0f && hops<8);
+            Check(step==0.0f && hops>=3,"4K 缩放档位循环未正确回到 auto");
+            // 缩放配置重载应正确读取并触发字体和窗口重布局。
+            const auto tempDir=diva::fs::temp_directory_path()/"diva_scale_test";
+            diva::fs::create_directories(tempDir);
+            {std::ofstream out(tempDir/"settings.ini",std::ios::binary|std::ios::trunc);out<<"ui_scale=1.75\n";}
+            diva::View scaled;scaled.home=tempDir;scaled.ReloadStyle();
+            Check(std::abs(scaled.uiScale-1.75f)<0.001f && scaled.fontDirty && scaled.windowLayoutDirty,"ui_scale=1.75 重载未生效");
+            scaled.fontDirty=scaled.windowLayoutDirty=false;
+            {std::ofstream out(tempDir/"settings.ini",std::ios::binary|std::ios::trunc);out<<"ui_scale=auto\n";}
+            scaled.ReloadStyle();
+            Check(scaled.uiScale==0.0f && scaled.fontDirty && scaled.windowLayoutDirty,"ui_scale=auto 重载未生效");
+            std::error_code ec;diva::fs::remove_all(tempDir,ec);
+        }
         ImGui::DestroyContext(context);
         std::cout<<"视图行为通过：歌曲防抖与导航、Tab 切换主标签、领域隔离、格子动作、定制详情与禁用原生定位。\n";
         return 0;

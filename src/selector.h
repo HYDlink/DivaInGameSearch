@@ -39,6 +39,12 @@ public:
     virtual bool SupportsDirect() const { return false; }
     // 在当前选曲任务中提交；参数 request 为已验证的歌曲、难度与风格。
     virtual bool DirectSelect(const Request& request) { (void)request;return false; }
+    // 跨风格切换前先切到目标难度并重建列表，让 New Classics 刷新可用风格选项；参数 request 为目标。
+    virtual bool PrepareStyleSwitch(const Request& request) { (void)request;return false; }
+    // 请求在下一游戏帧向 New Classics 注入一次风格切换按键（F7）。
+    virtual bool RequestStyleToggle() { return false; }
+    // 清理尚未消费的风格切换请求，防止取消或异常退出后误触发。
+    virtual void ClearStyleToggle() {}
     // 允许派生适配器安全析构。
     virtual ~Memory()=default;
 };
@@ -55,7 +61,7 @@ public:
     std::string message=Tr(Tx::selector_initial);
     bool succeeded=false;
 private:
-    enum class Phase { Idle, Begin, Prepare, Verify, Recover };
+    enum class Phase { Idle, Begin, SwitchStyle, Prepare, Verify, Recover };
     Phase phase=Phase::Idle;
     Request request;
     Request original;
@@ -64,6 +70,7 @@ private:
     bool playlist=false;
     uint64_t start=0,phaseTime=0;
     int confirmations=0;
+    int styleAttempts=0;
     // 仅在自己进入的已知中间菜单恢复原高亮；参数 memory/snapshot/reason/now 为适配器、状态、原因与时钟。
     void Abort(Memory& memory,const Snapshot& snapshot,const std::string& reason,uint64_t now);
 };

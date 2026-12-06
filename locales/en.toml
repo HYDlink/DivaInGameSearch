@@ -11,6 +11,9 @@ theme = "Theme: {name}"
 theme_pearl = "Pearl"
 theme_classic = "Dark"
 theme_tip = "Switch the panel theme"
+scale_auto = "Scale: Auto"
+scale_value = "Scale: {percent}%"
+scale_tip = "Switch UI scale (currently {percent}%)"
 
 [song]
 results = "Results: {count}"
@@ -65,6 +68,10 @@ current_singer = " (current singer)"
 source = "Personal module names"
 user_header = "# Personal module names: changes search display and matching only, not the game's native menus.\n# Edit only the double-quoted value; an empty string keeps the current name. Save as UTF-8.\n# Example: 0 = \"My Miku\". Escape double quotes and backslashes as \\\" and \\\\.\n# Save, then refresh the catalog from Options in module search, or restart the game.\n# This file is created once and never overwritten. Find new IDs in module_names_reference.toml and copy their rows under [module].\n# Columns: stable ID = \"custom name\" # current name | definition name | character | definition source | COS\n\n"
 reference_header = "# Automatically generated module reference. Do not enter names here; catalog refresh replaces this file.\n# Copy the desired ID rows under [module] in module_names.toml, then fill in their quoted values.\n# You can search by ID in the panel; these are the IDs shown on module cards.\n# Columns: stable ID = \"custom name\" # current name | definition name | character | definition source | COS\n\n"
+
+[song_aliases]
+user_header = "# Personal song aliases: adds extra search aliases and subtitle text without replacing song titles or native menus.\n# Edit only the double-quoted value; separate multiple aliases with |; an empty string adds no alias. Save as UTF-8.\n# Example: 1 = \"Ai Kotoba|Love Words\". Escape double quotes and backslashes as \\\" and \\\\.\n# Save, then refresh the catalog from Options in song search, or restart the game. Coexists with translation mod names.\n# This file is created once and never overwritten. Find new PVIDs in song_aliases_reference.toml and copy their rows under [song].\n# Columns: PVID = \"alias1|alias2\" # original title | English title | mod translation | source\n\n"
+reference_header = "# Automatically generated song reference. Do not enter aliases here; catalog refresh replaces this file.\n# Copy the desired PVID rows under [song] in song_aliases.toml, then fill in their quoted values.\n# Columns: PVID = \"alias1|alias2\" # original title | English title | mod translation | source\n\n"
 
 [source]
 official = "Official"

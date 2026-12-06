@@ -1,4 +1,5 @@
 #include "core.h"
+#include "user_song_aliases.h"
 #include "i18n.h"
 #include <toml.hpp>
 #include <algorithm>
@@ -90,7 +91,7 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
         auto name=cfg["name"].value_or(Utf8(path.filename().wstring()));
         // 歌词包的可选歌名表 use_song_name 只作检索别名，不参与游戏 PVDB 覆盖；按目录识别，不依赖包名。
         if(fs::is_directory(path/"use_song_name")) {
-            for(const auto& region:{"rom_steam_cn","rom_steam_tw"}) for(const auto& file:{"pv_db.txt","mdata_pv_db.txt","mod_pv_db.txt"}) {
+            for(const auto& region:{"rom_steam_cn","rom_steam_tw"}) for(const auto& file:{"pv_db.txt","mdata_pv_db.txt","mod_pv_db.txt","mod_nc_pv_db.txt"}) {
                 auto translated=path/"use_song_name"/region/"rom"/file;
                 Fingerprint(translated,out.configurationKey);
                 for(const auto& [id,attrs]:ReadPvdb(translated,name)) {
@@ -112,6 +113,19 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
                 auto parsed=ReadPvdb(path,root->name);
                 for(const auto& [id,f]:parsed) { (void)f; associations[id].insert(root->name); }
                 Overlay(fields,parsed);
+            }
+        }
+    }
+    // New Classics 在常规 PVDB 之后按相同优先级追加 mdata_nc_pv_db.txt 与 mod_nc_pv_db.txt。
+    if(ncEnabled) {
+        for(auto root=roots.rbegin();root!=roots.rend();++root) {
+            for(const auto& rom:{"rom","rom_steam","rom_steam_en","rom_steam_cn"}) {
+                for(const auto& file:{"mdata_nc_pv_db.txt","mod_nc_pv_db.txt"}) {
+                    auto path=root->path/rom/file;Fingerprint(path,out.configurationKey);
+                    auto parsed=ReadPvdb(path,root->name);
+                    for(const auto& [id,f]:parsed) { (void)f; associations[id].insert(root->name); }
+                    Overlay(fields,parsed);
+                }
             }
         }
     }
@@ -183,15 +197,9 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
             }
         }
     }
-    // aliases.toml 已废弃，读取逻辑封存在 DIVA_ENABLE_USER_ALIASES 后；中文名只来自 Mod 的 use_song_name。
-#ifdef DIVA_ENABLE_USER_ALIASES
-    auto aliases=Config(home/"aliases.toml",out.diagnostics);
-#endif
+    ApplyUserSongAliases(songs,translatedNames,home,out);
     std::set<std::string> packs;
     for(auto& [id,song]:songs) {
-#ifdef DIVA_ENABLE_USER_ALIASES
-        song.aliases=aliases["aliases"][std::to_string(id)].value_or<std::string>("");
-#endif
         for(const auto& translated:translatedNames[id]) {
             if(!song.aliases.empty()) song.aliases+='|';
             song.aliases+=translated;

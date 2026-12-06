@@ -1,10 +1,27 @@
 #pragma once
 #include <imgui.h>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace diva {
+// 界面缩放上下限；以 1920x1080 为 1.0 倍基准。
+inline constexpr float kUiScaleMin=0.75f,kUiScaleMax=3.0f;
+// 参数 displayWidth/displayHeight 为当前逻辑客户区像素；返回按 1080p 基准计算的自动缩放倍率。
+float AutoUiScale(float displayWidth,float displayHeight);
+// 参数 configuredScale 为配置倍率（0 表示 auto），displayWidth/displayHeight 为客户区像素；返回实际生效倍率。
+float ResolveUiScale(float configuredScale,float displayWidth,float displayHeight);
+// 参数 configuredScale 为当前配置（0 表示 auto），displayWidth/displayHeight 为客户区像素；返回循环切换后的下一档配置值。
+float CycleUiScaleSetting(float configuredScale,float displayWidth,float displayHeight);
+// 参数 configuredScale 为缩放配置（0 表示 auto）；返回写入 settings.ini 的值。
+std::string FormatUiScaleSetting(float configuredScale);
+// 返回当前生效的界面缩放倍率；未设置时为 1.0。
+float CurrentUiScale();
+// 参数 scale 为已解析的界面缩放倍率；更新全局生效倍率，调用方负责在安全帧边界重建字体与样式。
+void SetUiScale(float scale);
+// 参数 pixels 为 1080p 基准像素；按当前界面缩放倍率换算并取整。
+inline float UiScaled(float pixels) { return std::round(pixels*CurrentUiScale()); }
 // 界面主题：Classic 为 1.2.x 原有深色青绿，Pearl 为参考 New Classics 的珍珠白。
 enum class UiTheme { Classic, Pearl };
 
