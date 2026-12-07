@@ -33,6 +33,11 @@
 
 优先保留现有函数 hook 链。地址只对已核查构建有效；新增 profile 要有来源、对象核对和运行证据。只读探针与截图工具用于定向排错；ControlledSwitch 会写游戏菜单，只能在授权的开发环境受控使用，不是普通安装步骤。
 
+### New Classics 兼容可复用规则
+
+- **双轨曲库文件**：New Classics（1.1.6 / 1.2.0 起）在 `InitMdataPvDbPaths` 中先执行原版 `mdata_pv_db.txt` / `mod_pv_db.txt` 加载，再按相同 Mod 优先级追加 `mdata_nc_pv_db.txt` 与 `mod_nc_pv_db.txt`（例如 `Retro Charts` 将 PD2/PDe 主机独占曲目拆至 `mod_nc_pv_db.txt`）。仅当检测到启用 `NewClassics.dll` 时加载这两类文件，并同步纳入配置指纹、曲包归属与 `use_song_name` 译名别名。排查曲包漏曲时，避免仅凭复合标签（如 `[PD1/PD2]`）模糊命中判断“已加载”，应直接核对纯 `[PD2]` / `[PDe]` 或高 PVID 条目。
+- **跨风格切换不要硬编码 NC 私有偏移**：读取当前风格应惰性调用 `NewClassics.dll` 公开导出的 `GetStateGameStyle()`；切换风格时先按目标难度重建列表刷新可用选项，再通过游戏本体 `IS_IsButtonTapped`（`0x2AB260`）链式 Detour 向 `GSWindow::Ctrl()` 注入按键 `92`（F7），等真实风格读回一致后再定位高亮，详见 research/NATIVE_SELECTION_METHODS.md。
+
 ## 发布
 
 保持 CMakeLists.txt、config/config.toml、初始化日志和打包脚本版本一致。运行相关检查，检查原生预览，更新 ACCEPTANCE 与 RELEASE_NOTES。scripts/package.ps1 生成包含运行文件、许可证和可重建源码的 ZIP。公开发行不包含 artifacts 下的私人日志、审计表和部署记录。

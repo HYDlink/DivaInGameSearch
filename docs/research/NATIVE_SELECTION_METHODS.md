@@ -72,7 +72,14 @@ PC 适配依据 NewClassics 的 PC 源码重新确认布局和入口，不能复
 
 对象与函数入口经过静态源码和只读运行字段交叉核对；实现见 src/game.cpp 的 DirectSelect。原始调试记录不随发行包公开。代码页可执行和结构值合理只能作为调用前检查，不能单独证明函数语义或运行时安全。
 
-风格同样要区分“保存的偏好”与“当前真正选中的选项”。NewClassics 的旧缓存不是当前选择的充分证据，应核对实际 GSWindow 选项和索引，并通过原生列表重建同步。当前直接路径已验证街机风格下的歌曲及难度定位，跨风格切换尚待实机验证。
+风格同样要区分“保存的偏好”与“当前真正选中的选项”。早期通过扫描 `NewClassics.dll` 私有 `GSWindow` 字节码读写偏移的方式在 NC 升级时极易失效（1.0.0 曾因此导致主定位被禁用，1.3.2 已移除）。当前可复用的跨版本方案（1.3.5 实机验证，NC 1.2.0 + 普通 Switch 选曲页）完全不依赖 `NewClassics.dll` 内部结构：
+
+1. **真实风格读回**：惰性调用 `NewClassics.dll` 公开导出的 `GetStateGameStyle()`（C ABI，返回 `0=ARCADE / 1=CONSOLE / 2=MIXED`），并将 `s.style` 纳入快照稳定性判定，兼容任意 Mod 加载顺序。
+2. **原生风格切换触发**：对游戏本体已核查构建的 `IS_IsButtonTapped`（`rva::kInputIsButtonTapped = 0x2AB260`，来源 `[NC]`）安装链式 Detour；仅在跨风格切换阶段向 New Classics 的 `GSWindow::Ctrl()` 原子注入一次按键号 `92`（F7），让 NC 原生完成选项轮换、右上角「游戏风格」动画更新、`ChangeSortFilter` 列表重建、`nc::GetSharedData().pv_sel_selected_style` 同步以及 `SetGlobalStateSelectedData` 刷新。若该 Detour 安装失败，不影响街机风格主定位。
+3. **跨难度前置刷新**：切风格前必须先写入目标难度、edition 与全曲分组并调用 `CreateSortedPVList`，让 NC 重新统计目标难度下的 `song_counts` 并刷新 `GSWindow` 可用选项列表；否则在当前难度不含目标风格谱面时，注入 F7 会因 `IsToggleable()` 为假或选项缺失而无效。
+4. **跨帧推进与收敛**：`Selector` 新增 `Phase::SwitchStyle`，最多尝试 3 次 F7（对应最多 3 种风格），每次等待主帧刷新 `GetStateGameStyle()`；确认 `s.style == request.style` 后再提交 `DirectSelect` 并经连续 3 帧核对 `visiblePvid`、`visibleDifficulty` 与 `style` 全部一致。未检测到 NC 或 3 次尝试仍未命中目标风格时安全中止并清理待消费标志。
+
+已验证边界：NC 1.2.0 下普通选曲界面街机↔家用机（CONSOLE）跨风格自动切换与高亮已由用户实机确认；Future Tone（`PVselPS4`）UI 模式及无 NC 环境的回归仍待补充实机记录。
 
 ## 本次排错留下的通用规则
 
