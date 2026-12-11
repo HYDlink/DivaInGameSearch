@@ -26,3 +26,6 @@
 /third_party/vendor/detours-source/*
 !/third_party/vendor/detours-source/src/
 !/third_party/vendor/detours-source/LICENSE.md
+/song_aliases.toml
+/song_aliases_reference.toml
+/song_metadata.toml

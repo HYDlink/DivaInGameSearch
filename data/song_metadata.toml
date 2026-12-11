@@ -1,0 +1,1509 @@
+# 内置官方曲目发布日期与 BPM 数据（数据来源：hiki8man），由 scripts/convert_song_metadata.py 自动生成。
+# 此文件随 Mod 发行包更新；如需修正或为自制谱补充数据，请编辑 Mod 根目录的 song_metadata.toml。
+
+[song.1] # 恋は戦争
+release_date = "2010-01-08"
+exex_release_date = "2014-07-17"
+bpm = "175"
+
+[song.2] # ワールドイズマイン
+release_date = "2010-01-08"
+exex_release_date = "2014-07-17"
+bpm = "165"
+
+[song.3] # その一秒スローモーション
+release_date = "2010-01-08"
+exex_release_date = "2014-08-28"
+bpm = "165"
+
+[song.4] # ひねくれ者
+release_date = "2010-01-08"
+bpm = "140"
+note = "原BPM70，所有难度BPM翻倍"
+
+[song.5] # Melt
+release_date = "2010-01-08"
+exex_release_date = "2014-06-15"
+bpm = "170"
+
+[song.6] # Far Away
+release_date = "2010-01-08"
+exex_release_date = "2014-08-28"
+bpm = "130"
+
+[song.7] # ストロボナイツ
+release_date = "2010-01-08"
+exex_release_date = "2016-01-14"
+bpm = "125"
+
+[song.8] # Star Story
+release_date = "2010-01-08"
+exex_release_date = "2014-09-17"
+bpm = "140"
+note = "原BPM70，所有难度BPM翻倍"
+
+[song.9] # Last Night, Good Night
+release_date = "2010-01-08"
+bpm = "168"
+note = "原BPM84，所有难度BPM翻倍"
+
+[song.10] # Packaged
+release_date = "2010-01-08"
+exex_release_date = "2016-02-10"
+bpm_easy = "125"
+bpm_hard = "125"
+bpm_extreme = "125"
+bpm_ex_extreme = "150"
+note = "原BPM125，ExEx进行了提速"
+
+[song.11] # 雨のちSweet*Drops
+release_date = "2010-01-08"
+exex_release_date = "2014-08-28"
+bpm = "135"
+
+[song.12] # マージナル
+release_date = "2010-01-08"
+exex_release_date = "2018-04-25"
+bpm_normal = "152"
+bpm_hard = "152"
+bpm_extreme = "152"
+bpm_ex_extreme = "152~190"
+note = "原BPM190，ExEx难度根据歌曲氛围调整速度，其他难度BPM降速"
+
+[song.13] # フキゲンワルツ
+release_date = "2010-01-08"
+exex_release_date = "2014-08-28"
+bpm = "168"
+note = "原BPM210，所有难度均进行降速处理"
+
+[song.14] # ミラクルペイント
+release_date = "2010-01-08"
+exex_release_date = "2014-10-16"
+bpm_easy = "172"
+bpm_normal = "172"
+bpm_hard = "172"
+bpm_extreme = "172"
+bpm_ex_extreme = "180"
+note = "原BPM215，所有难度均进行降速处理"
+
+[song.15] # Dreaming Leaf -ユメミルコトノハ-
+release_date = "2010-01-08"
+exex_release_date = "2014-10-16"
+bpm = "170"
+
+[song.16] # 恋スルＶＯＣ＠ＬＯＩＤ
+release_date = "2010-01-08"
+exex_release_date = "2019-06-26"
+bpm_easy = "130"
+bpm_normal = "130"
+bpm_hard = "130"
+bpm_extreme = "130"
+bpm_ex_extreme = "156"
+note = "原BPM130，ExEx难度进行提速处理"
+
+[song.17] # 荒野と森と魔法の歌
+release_date = "2010-01-08"
+exex_release_date = "2015-08-20"
+bpm = "140"
+
+[song.18] # いのちの歌
+release_date = "2010-01-08"
+bpm = "160"
+note = "原BPM80，所有难度BPM翻倍"
+
+[song.19] # ハト
+release_date = "2010-01-08"
+exex_release_date = "2014-07-17"
+bpm = "200"
+
+[song.20] # moon
+release_date = "2010-01-08"
+exex_release_date = "2019-04-24"
+bpm_easy = "150"
+bpm_normal = "150"
+bpm_hard = "150"
+bpm_extreme = "150"
+bpm_ex_extreme = "165"
+note = "原BPM150，ExEx难度进行提速处理"
+
+[song.21] # みくみく菌にご注意♪
+release_date = "2010-01-08"
+bpm = "92"
+note = "原BPM184，所有难度飞入速度减半"
+
+[song.22] # The secret garden
+release_date = "2010-01-08"
+bpm = "133"
+
+[song.23] # Dear cocoa girls
+release_date = "2010-01-08"
+exex_release_date = "2016-09-15"
+bpm = "180"
+note = "除ExEx难度外，谱面在第一个高潮开始后均存在莫名其妙的偏移"
+
+[song.24] # 天鵞絨アラベスク
+release_date = "2010-01-08"
+exex_release_date = "2014-10-16"
+bpm = "120"
+
+[song.25] # ラブリスト更新中？
+release_date = "2010-01-08"
+bpm = "90~145"
+note = "原BPM90~145，中间变速过渡段飞入速度统一为145"
+
+[song.27] # Ievan Polkka
+release_date = "2010-01-08"
+exex_release_date = "2016-04-07"
+bpm = "119"
+
+[song.28] # みくみくにしてあげる♪【してやんよ】
+release_date = "2010-01-08"
+exex_release_date = "2015-09-17"
+bpm = "160"
+
+[song.29] # 金の聖夜霜雪に朽ちて
+release_date = "2010-01-08"
+exex_release_date = "2016-12-08"
+bpm = "185"
+
+[song.30] # えれくとりっく・えんじぇぅ
+release_date = "2010-01-08"
+exex_release_date = "2015-11-26"
+bpm = "150"
+
+[song.31] # あなたの歌姫
+release_date = "2010-01-08"
+exex_release_date = "2016-05-12"
+bpm_normal = "178"
+bpm_hard = "178"
+bpm_extreme = "178"
+bpm_ex_extreme = "78~98"
+note = "原BPM89，ExEx难度根据歌曲氛围调整速度，其他难度BPM翻倍"
+
+[song.32] # 初音ミクの消失
+release_date = "2010-01-08"
+exex_release_date = "2014-11-27"
+bpm = "240"
+
+[song.37] # 初めての恋が終わる時
+release_date = "2011-08-04"
+exex_release_date = "2015-04-09"
+bpm = "100~180"
+
+[song.38] # こっち向いて Baby
+release_date = "2011-01-27"
+exex_release_date = "2015-06-11"
+bpm = "185"
+
+[song.39] # ファインダー(DSLR remix - re:edit)
+release_date = "2011-11-02"
+exex_release_date = "2015-02-12"
+bpm = "130"
+
+[song.40] # Yellow
+release_date = "2011-11-02"
+exex_release_date = "2014-06-15"
+bpm = "127"
+
+[song.41] # カラフル×メロディ
+release_date = "2011-01-27"
+exex_release_date = "2017-02-09"
+bpm = "185"
+
+[song.42] # 初音ミクの激唱
+release_date = "2012-02-23"
+exex_release_date = "2018-03-20"
+bpm_easy = "200"
+bpm_normal = "200"
+bpm_hard = "200"
+bpm_extreme = "133~200"
+bpm_ex_extreme = "133~267"
+note = "原BPM恒速200\nEX配合歌曲氛围进行了降速\nExEx为了酷炫使用了极多的BPM变速"
+
+[song.43] # ロミオとシンデレラ
+release_date = "2011-01-27"
+exex_release_date = "2015-02-12"
+bpm = "170"
+
+[song.44] # magnet
+release_date = "2011-08-04"
+exex_release_date = "2017-10-25"
+bpm_easy = "119"
+bpm_normal = "119"
+bpm_hard = "119"
+bpm_extreme = "119"
+bpm_ex_extreme = "130"
+note = "原BPM108，所有难度BPM均进行提速处理"
+
+[song.45] # Dear
+release_date = "2012-03-27"
+exex_release_date = "2015-03-12"
+bpm = "135"
+
+[song.46] # from Y to Y
+release_date = "2012-03-27"
+exex_release_date = "2016-06-09"
+bpm = "131"
+note = "原BPM98，所有难度BPM均进行提速处理"
+
+[song.47] # ジェミニ
+release_date = "2011-11-02"
+bpm = "100"
+note = "原BPM90，所有难度BPM均进行提速处理"
+
+[song.48] # 愛言葉
+release_date = "2011-02-01"
+exex_release_date = "2018-03-20"
+bpm_easy = "136"
+bpm_normal = "136"
+bpm_hard = "136"
+bpm_extreme = "136"
+bpm_ex_extreme = "137"
+note = "原BPM137，除了ExEx难度以外的谱面疑似因为BPM错误导致了谜之偏移"
+
+[song.49] # ぽっぴっぽー
+release_date = "2011-02-01"
+exex_release_date = "2016-07-28"
+bpm = "150"
+
+[song.50] # サイハテ
+release_date = "2011-08-04"
+exex_release_date = "2015-03-12"
+bpm = "146"
+
+[song.51] # VOiCE -DIVA　MIX-
+release_date = "2011-08-04"
+exex_release_date = "2016-04-07"
+bpm = "135"
+
+[song.52] # 恋色病棟
+release_date = "2012-03-27"
+exex_release_date = "2016-06-09"
+bpm = "175"
+
+[song.53] # 巨大少女
+release_date = "2011-11-02"
+exex_release_date = "2015-10-22"
+bpm = "135"
+
+[song.54] # 炉心融解
+release_date = "2011-02-01"
+exex_release_date = "2017-07-17"
+bpm = "165"
+
+[song.55] # ココロ
+release_date = "2011-06-23"
+exex_release_date = "2016-10-13"
+bpm_easy = "105~140"
+bpm_normal = "105~140"
+bpm_hard = "105~140"
+bpm_extreme = "105~140"
+bpm_ex_extreme = "83~154"
+note = "原BPM疑似110~140\nExEx难度部分配置配合歌曲氛围调整了飞入速度\n其他难度结尾采音不准确"
+
+[song.56] # 右肩の蝶
+release_date = "2011-02-01"
+bpm = "140"
+
+[song.57] # ダブルラリアット
+release_date = "2012-02-23"
+exex_release_date = "2016-01-14"
+bpm = "138"
+note = "原BPM疑似138.035，所有谱面都有轻微偏移"
+
+[song.58] # カンタレラ
+release_date = "2011-01-27"
+exex_release_date = "2014-06-15"
+bpm = "144"
+
+[song.59] # Change me
+release_date = "2011-01-27"
+exex_release_date = "2014-07-17"
+bpm = "135"
+
+[song.60] # サウンド
+release_date = "2011-11-02"
+exex_release_date = "2015-05-14"
+bpm = "160"
+
+[song.61] # クローバー・クラブ
+release_date = "2012-02-23"
+exex_release_date = "2014-07-17"
+bpm = "110~150"
+note = "原BPM150，所有难度均为了配合歌曲氛围调整飞入速度"
+
+[song.62] # Promise
+release_date = "2012-02-23"
+exex_release_date = "2015-03-12"
+bpm = "138"
+
+[song.63] # ほんとは分かってる
+release_date = "2012-02-23"
+exex_release_date = "2015-03-12"
+bpm = "143"
+note = "原BPM130，所有难度均进行提速处理"
+
+[song.64] # Innocence
+release_date = "2011-06-23"
+exex_release_date = "2015-06-11"
+bpm = "125"
+
+[song.65] # ハジメテノオト
+release_date = "2011-08-04"
+exex_release_date = "2015-04-09"
+bpm = "130"
+note = "原BPM100，所有难度均进行提速处理"
+
+[song.66] # Just Be Friends
+release_date = "2011-06-23"
+exex_release_date = "2014-11-27"
+bpm = "160"
+note = "原BPM128，所有难度均进行提速处理"
+
+[song.67] # 金の聖夜霜雪に朽ちて（extend版）
+bpm = "185"
+note = "废弃ID"
+
+[song.68] # えれくとりっく・えんじぇぅ（extend版）
+bpm = "150"
+note = "废弃ID"
+
+[song.79] # SPiCa -39's Giving Day Edition-
+release_date = "2012-11-13"
+bpm_easy = "162"
+bpm_normal = "102~162"
+bpm_hard = "102~162"
+bpm_extreme = "102~162"
+note = "原BPM大部分为162\n除Easy难度以外均为了采结尾打鼓音和配合氛围进行了BPM和飞入速度处理"
+
+[song.81] # 歌に形はないけれど
+release_date = "2012-10-10"
+exex_release_date = "2015-03-12"
+bpm_easy = "98~110"
+bpm_normal = "98~110"
+bpm_hard = "98~110"
+bpm_extreme = "98~110"
+bpm_ex_extreme = "110"
+note = "原BPM98\n所有难度大部分时间均进行提速处理\nExEx以外难度在结尾降回原速"
+
+[song.82] # 裏表ラバーズ
+release_date = "2012-05-15"
+exex_release_date = "2016-03-10"
+bpm_normal = "170"
+bpm_hard = "170"
+bpm_extreme = "159~170"
+bpm_ex_extreme = "159~170"
+note = "原BPM159，所有难度均进行提速处理，Ex和ExEx在开头一小段时间使用了原速BPM"
+
+[song.83] # *ハロー、プラネット。(I.M.PLSE-EDIT)
+release_date = "2012-10-10"
+bpm = "75~150"
+note = "原BPM150，所有难度均为了配合歌曲氛围在结尾降速为原速一半"
+
+[song.84] # 那由他の彼方まで
+release_date = "2012-10-10"
+exex_release_date = "2016-12-08"
+bpm_normal = "180"
+bpm_hard = "198"
+bpm_extreme = "198"
+bpm_ex_extreme = "198"
+note = "原BPM198，Normal难度进行降速处理"
+
+[song.85] # 孤独の果て -extend edition-
+release_date = "2012-12-18"
+exex_release_date = "2016-01-14"
+bpm = "180"
+
+[song.86] # パズル
+release_date = "2012-05-15"
+exex_release_date = "2019-05-22"
+bpm = "106"
+note = "原BPM85，所有难度均进行提速处理"
+
+[song.87] # Palette
+release_date = "2012-07-19"
+exex_release_date = "2015-05-14"
+bpm_normal = "170"
+bpm_hard = "170"
+bpm_extreme = "170"
+bpm_ex_extreme = "180"
+note = "原BPM180，除ExEx以外均进行降速处理"
+
+[song.88] # 千年の独奏歌 (DIVA edit)
+release_date = "2012-07-19"
+exex_release_date = "2015-02-12"
+bpm = "108"
+
+[song.89] # 忘却心中
+release_date = "2012-09-06"
+exex_release_date = "2016-11-10"
+bpm = "180"
+
+[song.90] # 結んで開いて羅刹と骸
+release_date = "2012-06-14"
+exex_release_date = "2015-08-20"
+bpm = "169.37"
+note = "原BPM169.34，猜测由于精度问题导致出现误差"
+
+[song.91] # ローリンガール
+release_date = "2012-11-13"
+exex_release_date = "2017-11-22"
+bpm_normal = "195"
+bpm_hard = "195~225"
+bpm_extreme = "205~250"
+bpm_ex_extreme = "205~251"
+note = "原BPM195，除Normal难度以外均配合氛围调整了飞入速度"
+
+[song.92] # Starduster
+release_date = "2012-11-13"
+bpm_easy = "100"
+bpm_normal = "100"
+bpm_hard = "100"
+bpm_extreme = "205~250"
+note = "原BPM82\n所有难度均有进行过提速处理\nEx难度在坠机段将BPM翻倍"
+
+[song.93] # パラジクロロベンゼン
+release_date = "2012-07-19"
+bpm = "132"
+
+[song.94] # 番凩
+release_date = "2012-06-14"
+exex_release_date = "2015-10-22"
+bpm_easy = "88~144"
+bpm_normal = "88~128"
+bpm_hard = "88~128"
+bpm_extreme = "88~144"
+bpm_ex_extreme = "88~144"
+note = "原BPM疑似90~128，除Normal以外的难度均在舞剑段加快了飞入速度"
+
+[song.95] # ねこみみスイッチ
+release_date = "2012-09-06"
+bpm = "150"
+note = "原BPM160，所有难度均进行降速处理"
+
+[song.96] # 積乱雲グラフィティ
+release_date = "2012-07-19"
+exex_release_date = "2016-04-07"
+bpm = "138"
+
+[song.97] # リンリンシグナル -Append Mix-
+release_date = "2012-09-06"
+bpm = "124.02"
+
+[song.101] # Magical Sound Shower
+release_date = "2010-04-19"
+exex_release_date = "2014-09-17"
+bpm_normal = "120"
+bpm_hard = "120"
+bpm_extreme = "120"
+bpm_ex_extreme = "120~130"
+note = "原BPM120，ExEx难度为了提高可读性在特定时间段进行了轻微的加速处理"
+
+[song.102] # 多重未来のカルテット -Quartet Theme-
+release_date = "2010-11-17"
+bpm = "150"
+
+[song.103] # AFTER BURNER
+release_date = "2013-03-19"
+bpm_normal = "173"
+bpm_hard = "173"
+bpm_extreme = "192"
+note = "原BPM173，Ex难度进行了提速处理"
+
+[song.104] # LIKE THE WIND
+release_date = "2013-04-26"
+bpm_normal = "182"
+bpm_hard = "182"
+bpm_extreme = "191"
+note = "原BPM182，Ex难度进行了提速处理"
+
+[song.201] # 星屑ユートピア
+release_date = "2010-04-19"
+exex_release_date = "2014-07-17"
+bpm = "240"
+
+[song.202] # StargazeR
+release_date = "2010-04-19"
+exex_release_date = "2016-03-10"
+bpm = "195"
+
+[song.203] # 孤独の果て
+release_date = "2010-04-19"
+bpm = "180"
+
+[song.204] # タイムリミット
+release_date = "2010-07-16"
+exex_release_date = "2018-02-21"
+bpm = "140"
+
+[song.205] # Holy Star -2010 DIVA mix-
+release_date = "2010-07-16"
+bpm = "149"
+
+[song.206] # melody...
+release_date = "2010-07-16"
+bpm = "142"
+
+[song.207] # saturation
+release_date = "2010-11-17"
+bpm = "137"
+
+[song.208] # 迷的サイバネティックス
+release_date = "2010-11-17"
+exex_release_date = "2014-09-17"
+bpm_easy = "145"
+bpm_normal = "145"
+bpm_hard = "145"
+bpm_extreme = "145"
+bpm_ex_extreme = "145~150"
+note = "原BPM145，ExEx难度为了配合气氛在特定时间段进行了轻微的加速处理"
+
+[song.209] # ピンクムーン
+release_date = "2010-11-17"
+exex_release_date = "2015-06-11"
+bpm = "240"
+
+[song.210] # 透明水彩
+release_date = "2010-11-17"
+exex_release_date = "2016-10-13"
+bpm = "184"
+
+[song.211] # いろは唄
+release_date = "2010-11-17"
+exex_release_date = "2016-09-15"
+bpm = "172"
+
+[song.212] # カラフル×セクシィ
+release_date = "2011-06-23"
+exex_release_date = "2015-11-26"
+bpm_normal = "176"
+bpm_hard = "176"
+bpm_extreme = "176"
+bpm_ex_extreme = "187"
+note = "原BPM220，所有难度均进行降速处理"
+
+[song.213] # ルカルカ★ナイトフィーバー
+release_date = "2011-12-15"
+exex_release_date = "2018-09-26"
+bpm_easy = "160"
+bpm_normal = "160"
+bpm_hard = "160"
+bpm_extreme = "160"
+bpm_ex_extreme = "176"
+note = "原BPM160，ExEx难度进行了提速"
+
+[song.214] # 右肩の蝶 -39's Giving Day Edition-
+release_date = "2012-12-18"
+bpm = "140"
+
+[song.215] # Leia
+release_date = "2012-05-15"
+exex_release_date = "2018-01-24"
+bpm_normal = "160"
+bpm_hard = "190"
+bpm_extreme = "190"
+bpm_ex_extreme = "190"
+note = "原BPM190，Normal难度进行降速处理"
+
+[song.216] # 千本桜
+release_date = "2013-03-19"
+bpm = "169"
+note = "原BPM154，所有难度均进行提速处理"
+
+[song.218] # 白い雪のプリンセスは
+release_date = "2013-02-05"
+exex_release_date = "2017-01-12"
+bpm_normal = "180"
+bpm_hard = "200"
+bpm_extreme = "200"
+bpm_ex_extreme = "170~210"
+note = "原BPM200\nNormal难度进行降速处理\nExEx难度前半部分为了飞入美观性进行了各种参数调整，后半部分配合歌曲使滑条从低速逐渐加速回原速"
+
+[song.219] # 深海少女
+release_date = "2013-08-06"
+exex_release_date = "2015-07-09"
+bpm_easy = "144"
+bpm_normal = "144"
+bpm_hard = "144"
+bpm_extreme = "144"
+bpm_ex_extreme = "139"
+note = "原BPM144，ExEx难度开头第一个Note由于DSC格式限制而被设置为原速，其余Note均进行降速处理"
+
+[song.220] # ワールズエンド・ダンスホール -Live Dance Edition-
+release_date = "2012-12-18"
+exex_release_date = "2018-04-25"
+bpm = "171"
+
+[song.221] # ネコミミアーカイブ
+release_date = "2013-04-26"
+exex_release_date = "2016-11-06"
+bpm_easy = "164"
+bpm_normal = "164"
+bpm_hard = "164"
+bpm_extreme = "172"
+bpm_ex_extreme = "86~172"
+note = "原BPM除结尾降速段外均为164\nEx，ExEx难度进行了提速\nExEx难度在结尾配合歌曲进行降速处理"
+
+[song.222] # ブラックゴールド
+release_date = "2013-04-26"
+exex_release_date = "2017-01-12"
+bpm_normal = "230"
+bpm_hard = "230"
+bpm_extreme = "240"
+bpm_ex_extreme = "240"
+note = "原BPM250，所有难度均进行降速处理"
+
+[song.223] # アウト オブ エデン
+release_date = "2013-10-10"
+bpm = "164"
+note = "原BPM109，所有难度均进行提速处理"
+
+[song.224] # Rosary Pale
+release_date = "2013-06-27"
+exex_release_date = "2016-02-10"
+bpm_normal = "80~170"
+bpm_hard = "80~170"
+bpm_extreme = "80~170"
+bpm_ex_extreme = "85~170"
+note = "原BPM60~148，所有难度均进行提速处理"
+
+[song.225] # ゆめゆめ
+release_date = "2013-02-05"
+exex_release_date = "2019-03-20"
+bpm_easy = "160"
+bpm_normal = "160"
+bpm_hard = "160"
+bpm_extreme = "160"
+bpm_ex_extreme = "146~176"
+note = "原BPM160\nExEx难度进行提速处理，同时在结尾转圈处适当调整参数保证飞入速度一致和美观性"
+
+[song.226] # on the rocks
+release_date = "2013-02-05"
+exex_release_date = "2014-11-27"
+bpm = "150"
+
+[song.227] # 妄想スケッチ
+release_date = "2012-12-18"
+exex_release_date = "2018-02-21"
+bpm_normal = "174"
+bpm_hard = "174"
+bpm_extreme = "174"
+bpm_ex_extreme = "183"
+note = "原BPM174\nExEx难度进行提速处理"
+
+[song.228] # No Logic
+release_date = "2012-12-18"
+bpm = "120"
+
+[song.231] # キップル・インダストリー
+release_date = "2013-02-05"
+exex_release_date = "2015-05-17"
+bpm_normal = "195"
+bpm_hard = "195~205"
+bpm_extreme = "195~205"
+bpm_ex_extreme = "205"
+note = "原BPM205\nEx、Hard难度在开头前奏后进行了降速处理\nNormal难度则是全曲进行降速处理"
+
+[song.232] # 39
+release_date = "2013-03-19"
+exex_release_date = "2013-07-28"
+bpm = "155"
+note = "原BPM175，所有难度均进行降速处理"
+
+[song.233] # ふたりで。
+release_date = "2013-06-27"
+bpm = "90~180"
+
+[song.234] # 深海シティアンダーグラウンド
+release_date = "2013-06-27"
+exex_release_date = "2015-10-22"
+bpm = "170"
+
+[song.235] # ルシッドドリーミング
+release_date = "2013-10-10"
+bpm = "180"
+
+[song.236] # Absolunote
+release_date = "2013-06-08"
+bpm_normal = "115~189"
+bpm_hard = "115~189"
+bpm_extreme = "60~210"
+
+[song.238] # SING＆SMILE
+release_date = "2014-03-06"
+bpm = "190"
+
+[song.239] # トリコロール・エア・ライン
+release_date = "2014-01-28"
+bpm = "150"
+note = "原BPM110，所有难度均进行提速处理并将排版改为二倍BPM间距"
+
+[song.240] # システマティック・ラヴ
+release_date = "2014-01-28"
+bpm = "151"
+note = "原BPM136，所有难度均进行提速处理"
+
+[song.241] # エレクトロサチュレイタ
+release_date = "2015-02-26"
+bpm = "150"
+note = "原BPM141，所有难度均进行提速处理"
+
+[song.242] # 1/6 -out of the gravity-
+release_date = "2014-02-28"
+bpm = "125"
+
+[song.243] # インタビュア
+release_date = "2014-10-02"
+bpm = "125"
+
+[song.244] # スノーマン
+release_date = "2015-02-12"
+bpm = "137"
+note = "原BPM127，所有难度均进行提速处理"
+
+[song.246] # テレカクシ思春期
+release_date = "2015-04-23"
+bpm = "170"
+
+[song.247] # スイートマジック
+release_date = "2015-06-26"
+bpm = "135"
+note = "原BPM123，所有难度均进行提速处理"
+
+[song.248] # ありふれたせかいせいふく
+release_date = "2015-08-28"
+bpm = "150"
+
+[song.249] # アゲアゲアゲイン
+release_date = "2016-06-26"
+bpm = "175"
+
+[song.250] # はじめまして地球人さん
+release_date = "2015-05-28"
+bpm = "175"
+
+[song.251] # PIANO*GIRL
+release_date = "2016-08-31"
+bpm = "143"
+note = "原BPM130，所有难度均进行提速处理"
+
+[song.253] # LOL -lots of laugh-
+release_date = "2016-08-31"
+bpm_easy = "138"
+bpm_normal = "138"
+bpm_hard = "138"
+bpm_extreme = "74~138"
+note = "原BPM138，EX难度在时间缓慢的地方进行了参数调整"
+
+[song.254] # アマツキツネ
+release_date = "2016-12-21"
+bpm_easy = "190"
+bpm_normal = "190"
+bpm_hard = "190"
+bpm_extreme = "95~190"
+note = "原BPM190，EX难度为了配合歌曲氛围进行了参数调整以弥补游戏系统本身对于变速的缺陷"
+
+[song.255] # 骸骨楽団とリリア
+release_date = "2016-06-30"
+bpm_easy = "163"
+bpm_normal = "163"
+bpm_hard = "163~195"
+bpm_extreme = "163~195"
+note = "原BPM疑似130~155，所有难度均进行提速处理"
+
+[song.257] # shake it！
+release_date = "2016-04-27"
+bpm = "143"
+note = "原BPM130，所有难度均进行提速处理"
+
+[song.259] # サンドリヨン
+release_date = "2016-04-27"
+bpm = "147"
+
+[song.260] # アドレサンス
+release_date = "2016-04-27"
+bpm = "147"
+
+[song.261] # 君の体温
+release_date = "2016-06-30"
+bpm = "198"
+note = "原BPM220，所有难度均进行降速处理\nEx在间奏某个时间段为了美观性而调整了双压飞入参数"
+
+[song.262] # ピアノ×フォルテ×スキャンダル
+release_date = "2016-10-27"
+bpm = "169"
+note = "原BPM135，所有难度均进行提速处理\nEx为了配合歌词以及增强可读性调整了多押参数"
+
+[song.263] # 1925
+release_date = "2016-12-21"
+bpm = "160"
+note = "原BPM145，所有难度均进行提速处理\nEx调整了部分多押飞入参数提高可读性和美观性"
+
+[song.265] # ヒビカセ
+release_date = "2016-10-27"
+bpm = "154"
+note = "原BPM140，所有难度均进行提速处理\nEx难度调整了多押参数提高可读性"
+
+[song.266] # ゴーストルール
+release_date = "2017-12-13"
+bpm_easy = "189"
+bpm_normal = "189"
+bpm_hard = "210"
+bpm_extreme = "210"
+note = "原BPM210，Easy、Normal难度进行降速处理"
+
+[song.267] # 砂の惑星 feat.初音ミク
+release_date = "2017-12-13"
+bpm = "190"
+note = "原BPM190\nEx难度调整了多押参数配合气氛"
+
+[song.268] # Catch the Wave
+release_date = "2020-02-13"
+bpm = "153"
+
+[song.269] # 39みゅーじっく！
+release_date = "2020-02-13"
+bpm = "143"
+note = "原BPM130，所有难度均进行提速处理"
+
+[song.270] # エイリアンエイリアン
+release_date = "2020-02-13"
+bpm = "152"
+
+[song.271] # テオ
+release_date = "2020-02-13"
+bpm = "185"
+
+[song.272] # ヒバナ
+release_date = "2020-02-13"
+bpm_easy = "200"
+bpm_normal = "200"
+bpm_hard = "200"
+bpm_extreme = "150~200"
+note = "原BPM200\nEx为了飞入美观性在特定时间段进行了参数调整"
+
+[song.273] # ロキ
+release_date = "2020-02-13"
+bpm = "150"
+
+[song.274] # ジグソーパズル
+release_date = "2020-02-13"
+bpm = "172"
+
+[song.275] # どりーみんチュチュ
+release_date = "2020-02-13"
+bpm_easy = "128"
+bpm_normal = "128"
+bpm_hard = "107~128"
+bpm_extreme = "107~128"
+note = "原BPM128\n除Easy以外难度由于系统限制导致第一个Note实际BPM为129\nEx、Hard在转圈处适当调整参数保证飞入速度一致和美观性"
+
+[song.276] # 大江戸ジュリアナイト
+release_date = "2020-02-13"
+bpm = "158"
+note = "原BPM144，所有难度均进行提速处理\nEx存在1.0版谱面和修正版谱面（然而采音都是有问题的）"
+
+[song.277] # ジターバグ
+release_date = "2020-02-13"
+bpm_easy = "132"
+bpm_normal = "132"
+bpm_hard = "132~198"
+bpm_extreme = "132~198"
+note = "原BPM132~264，所有难度针对高速段均进行降速处理"
+
+[song.278] # ブレス・ユア・ブレス
+release_date = "2020-07-16"
+bpm = "152"
+
+[song.279] # 劣等上等
+release_date = "2020-08-12"
+bpm = "160"
+
+[song.280] # ドラマツルギー
+release_date = "2020-09-17"
+bpm_easy = "119~149"
+bpm_normal = "119~150"
+bpm_hard = "119~151"
+bpm_extreme = "119~152"
+
+[song.281] # グリーンライツ・セレナーデ
+release_date = "2020-09-17"
+bpm_easy = "170"
+bpm_normal = "175"
+bpm_hard = "180"
+bpm_extreme = "200"
+note = "原BPM200，Ex以外的难度均进行降速处理"
+
+[song.401] # 片想いサンバ
+release_date = "2010-04-19"
+exex_release_date = "2014-09-17"
+bpm_easy = "225"
+bpm_normal = "225"
+bpm_hard = "225"
+bpm_extreme = "225"
+bpm_ex_extreme = "215"
+note = "原BPM300，所有难度均将BPM减半后排版，再进行提速处理"
+
+[song.402] # サヨナラ・グッバイ
+release_date = "2010-04-19"
+exex_release_date = "2016-03-10"
+bpm = "155"
+
+[song.403] # 崩壊歌姫 -disruptive diva-
+release_date = "2010-04-19"
+exex_release_date = "2014-10-16"
+bpm_normal = "170"
+bpm_hard = "220"
+bpm_extreme = "220"
+bpm_ex_extreme = "200"
+note = "原BPM170，Normal以外难度均进行提速处理"
+
+[song.404] # ZIGG-ZAGG
+release_date = "2010-04-19"
+exex_release_date = "2014-11-27"
+bpm = "138"
+
+[song.405] # ナイトメア☆パーティーナイト
+release_date = "2010-04-19"
+exex_release_date = "2016-02-10"
+bpm = "175"
+
+[song.407] # 恋ノート////
+release_date = "2010-06-01"
+exex_release_date = "2015-11-26"
+bpm_normal = "125"
+bpm_hard = "125"
+bpm_extreme = "125"
+bpm_ex_extreme = "132"
+note = "原BPM125，ExEx难度进行提速处理"
+
+[song.408] # SYMPHONIC DIVE - DIVA edit -
+release_date = "2010-06-01"
+bpm = "155"
+
+[song.409] # どうしてこうなった
+release_date = "2010-06-01"
+bpm = "180"
+
+[song.410] # オオカミガール
+release_date = "2010-06-01"
+exex_release_date = "2019-08-07"
+bpm = "165"
+
+[song.411] # Starlite★Lydian
+release_date = "2010-06-01"
+bpm = "146"
+
+[song.412] # ペリコ・スペースシッパー
+release_date = "2010-06-01"
+exex_release_date = "2018-11-21"
+bpm_normal = "150"
+bpm_hard = "150"
+bpm_extreme = "150"
+bpm_ex_extreme = "165"
+note = "原BPM150，ExEx难度进行提速处理"
+
+[song.413] # マスターオブパペッツ
+release_date = "2011-05-24"
+exex_release_date = "2016-07-28"
+bpm_normal = "188"
+bpm_hard = "188"
+bpm_extreme = "188"
+bpm_ex_extreme = "210"
+note = "原BPM250，所有难度均进行降速处理"
+
+[song.414] # Pane dhiria
+release_date = "2011-05-24"
+exex_release_date = "2015-02-12"
+bpm_normal = "135"
+bpm_hard = "180"
+bpm_extreme = "180"
+bpm_ex_extreme = "200"
+note = "原BPM270，所有难度均进行降速处理"
+
+[song.415] # ほしをつくるひと
+release_date = "2011-05-24"
+exex_release_date = "2015-07-09"
+bpm = "117"
+note = "全 难 度 前 奏 后 均 出 现 了 莫 名 其 妙 的 偏 移"
+
+[song.416] # So much loving you★ -DIVA Edit-
+release_date = "2011-05-24"
+bpm = "138"
+
+[song.417] # ジュゲムシーケンサー
+release_date = "2011-05-24"
+exex_release_date = "2017-10-25"
+bpm = "200"
+
+[song.418] # さあ、どっち？
+release_date = "2011-09-20"
+bpm = "135"
+note = "原BPM220，所有难度均将BPM减半后排版，再进行提速处理"
+
+[song.419] # イヤイヤ星人
+release_date = "2011-09-20"
+bpm = "150~200"
+
+[song.420] # Equation+**
+release_date = "2011-09-20"
+bpm = "140"
+
+[song.421] # 嘘つきベティ
+release_date = "2011-09-20"
+exex_release_date = "2015-07-09"
+bpm = "160"
+
+[song.422] # 数多の舞 -Dance of many-
+release_date = "2011-09-20"
+exex_release_date = "2015-05-14"
+bpm = "183"
+
+[song.423] # 迷子ライフ
+release_date = "2012-01-12"
+exex_release_date = "2016-05-12"
+bpm = "180"
+
+[song.424] # ハイスクール Days - DIVA EDIT
+release_date = "2012-01-12"
+exex_release_date = "2015-04-09"
+bpm = "160"
+
+[song.425] # そいやっさぁ!!
+release_date = "2012-01-12"
+exex_release_date = "2017-11-22"
+bpm = "180"
+
+[song.426] # break;down
+release_date = "2012-01-12"
+bpm = "145"
+
+[song.427] # 花舞月詠譚
+release_date = "2012-01-12"
+exex_release_date = "2018-01-24"
+bpm_easy = "110~170"
+bpm_normal = "110~170"
+bpm_hard = "110~170"
+bpm_extreme = "110~185"
+bpm_ex_extreme = "100~185"
+note = "原BPM疑似135~185，全难度为了配合歌曲气氛在不同时间段调整了不同的飞入速度\nExEx谱面由于过于花哨导致争议较大，如果对ExEx谱面感兴趣可以多查查谱面里面对于参数的调整"
+
+[song.428] # フランシスカ
+release_date = "2012-03-27"
+exex_release_date = "2016-05-12"
+bpm = "97~194"
+
+[song.429] # 悠久-Song of Eternity-DIVAMIX-
+release_date = "2012-03-27"
+exex_release_date = "2016-09-17"
+bpm_easy = "110"
+bpm_normal = "110"
+bpm_hard = "110"
+bpm_extreme = "110"
+bpm_ex_extreme = "85~120"
+note = "原BPM除结尾降速段外均为100，所有难度均进行提速处理"
+
+[song.430] # slump
+release_date = "2012-06-14"
+bpm = "170"
+
+[song.431] # Gothic and Loneliness ～I'm the very DIVA～
+release_date = "2012-06-14"
+exex_release_date = "2017-02-09"
+bpm = "170"
+note = "原BPM157，所有难度均进行提速处理"
+
+[song.432] # 唐傘さんが通る
+release_date = "2012-06-10"
+bpm = "125"
+
+[song.433] # 巴里映画少女
+release_date = "2014-03-06"
+bpm = "170"
+
+[song.434] # おはヨーデル (Oha-Yo-del!!)
+release_date = "2014-07-29"
+bpm = "88~150"
+
+[song.435] # デンパラダイム
+release_date = "2014-07-01"
+exex_release_date = "2018-07-25"
+bpm_easy = "110~200"
+bpm_normal = "110~220"
+bpm_hard = "110~240"
+bpm_extreme = "110~240"
+bpm_ex_extreme = "110~220"
+note = "原BPM110~220，除ExEx、Normal难度以外均进行了调速处理\nEx难度为了配合歌曲气氛调整了后半的飞入速度"
+
+[song.436] # 月向うまでのトラベル
+release_date = "2014-11-05"
+bpm = "141"
+note = "原BPM140，所有难度疑似均进行提速处理"
+
+[song.437] # ブラックノートに溺れさせて
+release_date = "2014-11-05"
+bpm = "175"
+
+[song.438] # ステップフォワード
+release_date = "2014-11-05"
+bpm = "198"
+
+[song.439] # キミに
+release_date = "2014-12-18"
+bpm = "134"
+
+[song.440] # ナイト・オブ・ライト
+release_date = "2014-12-18"
+bpm = "175"
+
+[song.441] # Mellow Yellow
+release_date = "2015-01-27"
+exex_release_date = "2019-10-23"
+bpm = "200"
+
+[song.442] # ぎずも
+release_date = "2015-03-26"
+bpm = "136"
+
+[song.443] # 偶像無線(Game edit)
+release_date = "2015-03-26"
+bpm = "175"
+
+[song.600] # キャットフード
+release_date = "2013-11-21"
+exex_release_date = "2018-06-20"
+bpm = "174"
+
+[song.601] # モノクロ∞ブルースカイ
+release_date = "2014-03-06"
+bpm = "130"
+
+[song.602] # Fire◎Flower
+release_date = "2013-11-21"
+exex_release_date = "2018-12-26"
+bpm_easy = "153~175"
+bpm_normal = "153~175"
+bpm_hard = "153~175"
+bpm_extreme = "153~175"
+bpm_ex_extreme = "140~175"
+note = "原BPM175\nExEx难度配合歌曲气氛在部分片段进行了降速处理"
+
+[song.603] # DYE
+release_date = "2013-12-10"
+bpm = "158"
+
+[song.604] # トリノコシティ
+release_date = "2015-04-23"
+bpm = "149"
+note = "原BPM135，所有难度均进行提速处理"
+
+[song.605] # え？あぁ、そう。
+release_date = "2015-04-23"
+exex_release_date = "2018-08-22"
+bpm_easy = "195"
+bpm_normal = "195"
+bpm_hard = "195"
+bpm_extreme = "195"
+bpm_ex_extreme = "170~192"
+note = "原BPM195\nExEx难度进行降速处理，同时在结尾转圈处适当调整参数保证飞入速度一致和美观性"
+
+[song.607] # 秘密警察
+release_date = "2014-04-24"
+bpm_easy = "160~190"
+bpm_normal = "140~180"
+bpm_hard = "120~190"
+bpm_extreme = "120~215"
+note = "原BPM除结尾降速段外均为200\nEx以外的难度均进行降速处理\nEx在部分区域适当调整参数保证飞入速度一致和美观性"
+
+[song.608] # どういうことなの！？
+release_date = "2014-06-10"
+bpm = "159~175"
+
+[song.609] # 神曲
+release_date = "2015-05-28"
+bpm = "163"
+
+[song.610] # Nyanyanyanyanyanyanya!
+release_date = "2014-06-10"
+bpm_easy = "104~180"
+bpm_normal = "104~194"
+bpm_hard = "104~194"
+bpm_extreme = "114~184"
+note = "原BPM142→121→194→104→142\nEx难度对部分速度偏快/偏慢的地方进行了调速处理\nEasy难度对高速段进行了降速处理"
+
+[song.611] # ACUTE
+release_date = "2014-04-24"
+bpm = "114"
+
+[song.612] # タイムマシン
+release_date = "2014-08-28"
+bpm_easy = "126"
+bpm_normal = "126"
+bpm_hard = "96~126"
+bpm_extreme = "96~126"
+note = "原BPM除结尾降速段外均为126\nHard、Ex难度疑似在结尾进行了轻微的降速处理以配合歌曲氛围"
+
+[song.613] # ハイハハイニ
+release_date = "2013-12-17"
+exex_release_date = "2019-02-27"
+bpm_easy = "130"
+bpm_normal = "130"
+bpm_hard = "130"
+bpm_extreme = "130"
+bpm_ex_extreme = "143"
+note = "原BPM130\nExEx难度进行提速处理"
+
+[song.614] # MEGANE
+release_date = "2014-07-01"
+bpm = "120"
+
+[song.615] # メランコリック
+release_date = "2014-01-28"
+exex_release_date = "2018-05-23"
+bpm = "140"
+note = "ExEx谱面出现了滑条后迅速接上一个Note的配置"
+
+[song.616] # アンハッピーリフレイン
+release_date = "2013-11-21"
+exex_release_date = "2018-05-23"
+bpm_easy = "165"
+bpm_normal = "185"
+bpm_hard = "205"
+bpm_extreme = "205"
+bpm_ex_extreme = "205"
+note = "原BPM205\nEasy、Normal难度均进行了降速处理"
+
+[song.617] # ネトゲ廃人シュプレヒコール
+release_date = "2014-07-29"
+exex_release_date = "2018-07-25"
+bpm = "175"
+
+[song.618] # 鏡音八八花合戦
+release_date = "2014-07-29"
+bpm = "166"
+note = "全难度都除了多押都进行了飞入参数调整适当提速"
+
+[song.619] # 天樂
+release_date = "2013-12-10"
+bpm_easy = "200"
+bpm_normal = "200"
+bpm_hard = "200"
+bpm_extreme = "221"
+note = "原BPM232\n全难度均进行了不同程度的降速处理"
+
+[song.620] # リモコン
+release_date = "2014-04-24"
+bpm = "165"
+
+[song.621] # Nostalogic
+release_date = "2014-11-05"
+bpm = "140"
+
+[song.622] # Stay with me
+release_date = "2013-12-10"
+bpm = "126"
+
+[song.623] # Sadistic.Music∞Factory
+release_date = "2015-08-28"
+bpm_easy = "165"
+bpm_normal = "165"
+bpm_hard = "165"
+bpm_extreme = "165~305"
+note = "原BPM165\nEx难度配合歌曲气氛进行了适当的提速处理"
+
+[song.624] # サマーアイドル
+release_date = "2014-07-29"
+bpm_easy = "180"
+bpm_normal = "180"
+bpm_hard = "180"
+bpm_extreme = "109~180"
+note = "原BPM180\nEx难度配合歌曲气氛在结尾对滑条单独进行了适当的降速处理"
+
+[song.625] # ODDS&ENDS
+release_date = "2014-09-17"
+exex_release_date = "2018-08-22"
+bpm_normal = "175"
+bpm_hard = "192"
+bpm_extreme = "192"
+bpm_ex_extreme = "192"
+note = "原BPM192，Normal难度进行降速处理"
+
+[song.626] # Weekender Girl
+release_date = "2013-11-21"
+bpm = "132"
+
+[song.627] # WORLD'S END UMBRELLA
+release_date = "2015-03-26"
+bpm_easy = "140~180"
+bpm_normal = "140~180"
+bpm_hard = "140~180"
+bpm_extreme = "120~180"
+note = "原BPM140~180\nEx难度配合歌曲气氛在结尾进行了降速处理"
+
+[song.628] # FREELY TOMORROW
+release_date = "2013-11-21"
+bpm = "155"
+note = "原BPM123\n所有难度均进行提速处理"
+
+[song.629] # ネガポジ＊コンティニューズ
+release_date = "2014-03-06"
+bpm_normal = "122~191"
+bpm_hard = "122~220"
+bpm_extreme = "110~220"
+note = "原BPM110~220\nEx难度在慢速段配合气氛进行了降速过度处理\n其余难度均进行了不同程度的速度调整"
+
+[song.630] # ブラック★ロックシューター
+release_date = "2014-10-02"
+bpm = "80~180"
+note = "原BPM除去结尾变速外为70→165→165（82.5）→165\n全难度配合歌曲气氛在合适的地方调整了飞入速度\nEazy/Normal 与 Hard/Extreme 下调整的飞入速度幅度各不相同，具体请自行查看谱面"
+
+[song.631] # 夢の続き
+release_date = "2015-01-27"
+bpm = "160"
+
+[song.637] # 千本桜 -F edition-
+release_date = "2015-03-26"
+bpm = "169"
+note = "原BPM154，所有难度均进行提速处理"
+
+[song.638] # Tell Your World
+release_date = "2013-12-17"
+exex_release_date = "2018-10-24"
+bpm_easy = "120~150"
+bpm_normal = "120~150"
+bpm_hard = "120~150"
+bpm_extreme = "120~150"
+bpm_ex_extreme = "120~180"
+note = "原BPM除结尾降速段外均为150\nExEx难度为了配合歌曲氛围在不同片段进行了调速处理"
+
+[song.639] # 東京テディベア
+release_date = "2014-07-01"
+exex_release_date = "2018-06-20"
+bpm_normal = "184"
+bpm_hard = "204"
+bpm_extreme = "204"
+bpm_ex_extreme = "204"
+note = "原BPM为204\nNormal难度进行了降速处理"
+
+[song.640] # 夢喰い白黒バク
+release_date = "2014-12-18"
+bpm = "197"
+
+[song.641] # リンちゃんなう！
+release_date = "2014-12-18"
+bpm_easy = "114~200"
+bpm_normal = "114~201"
+bpm_hard = "114~202"
+bpm_extreme = "114~203"
+
+[song.642] # Sweet Devil
+release_date = "2014-10-02"
+bpm = "139"
+note = "原BPM为132\n全难度进行提速处理"
+
+[song.710] # 桜ノ雨
+release_date = "2015-02-26"
+bpm = "109"
+note = "原BPM为76\n全难度进行提速处理\nEx难度配合歌曲气氛调整了飞入参数和键型"
+
+[song.722] # メテオ
+release_date = "2015-07-30"
+bpm_easy = "140"
+bpm_normal = "140"
+bpm_hard = "140~200"
+bpm_extreme = "140~200"
+note = "原BPM为140\nHard、Ex难度配合歌曲气氛调整了飞入参数和键型"
+
+[song.723] # 二次元ドリームフィーバー
+release_date = "2015-07-30"
+bpm_easy = "180~220"
+bpm_normal = "180~220"
+bpm_hard = "180~240"
+bpm_extreme = "180~240"
+note = "原BPM为180~240\nEasy、Normal难度降低了高速段飞入速度"
+
+[song.724] # エンヴィキャットウォーク
+release_date = "2015-06-26"
+bpm = "144~200"
+note = "原BPM为160~190\n全难度配合歌曲气氛调整了飞入速度"
+
+[song.725] # 指切り
+release_date = "2015-11-05"
+bpm = "195"
+
+[song.726] # からくりピエロ
+release_date = "2015-11-05"
+bpm = "194"
+note = "原BPM为102\n全难度将BPM翻倍排版后进行了降速处理"
+
+[song.727] # スキキライ
+release_date = "2015-06-26"
+bpm = "120"
+
+[song.728] # erase or zero
+release_date = "2016-01-28"
+bpm = "138"
+
+[song.729] # こちら、幸福安心委員会です。
+release_date = "2015-10-08"
+bpm = "141"
+note = "原BPM为128\n全难度进行了提速处理"
+
+[song.730] # Hello, Worker
+release_date = "2015-01-27"
+exex_release_date = "2019-01-23"
+bpm = "168"
+
+[song.731] # Knife
+release_date = "2015-12-22"
+bpm = "143"
+note = "原BPM为110\n全难度进行了提速处理"
+
+[song.732] # アカツキアライヴァル
+release_date = "2015-07-30"
+bpm_easy = "140"
+bpm_normal = "140"
+bpm_hard = "135~185"
+bpm_extreme = "135~185"
+note = "原BPM为135\n全难度配合歌曲气氛调整了飞入速度"
+
+[song.733] # なりすましゲンガー
+release_date = "2016-01-28"
+bpm = "178"
+
+[song.734] # 壊セ壊セ
+release_date = "2015-11-05"
+bpm = "129"
+note = "原BPM为116\n全难度进行了提速处理"
+
+[song.736] # 二息歩行
+release_date = "2015-10-08"
+bpm = "180"
+
+[song.737] # soundless voice
+release_date = "2015-12-22"
+bpm_easy = "98"
+bpm_normal = "82~98"
+bpm_hard = "82~98"
+bpm_extreme = "82~98"
+note = "原BPM为82\n全难度进行了提速处理\n除了Easy以外的难度为了配合歌曲气氛在结尾将飞入速度降回原速"
+
+[song.738] # Blackjack
+release_date = "2016-01-28"
+bpm_normal = "208"
+bpm_hard = "218~228"
+bpm_extreme = "218~228"
+note = "原BPM为228\n全难度进行了降速处理\n除了Normal以外的难度为了配合歌曲气氛在部分片段将飞入速度提升回原速"
+
+[song.739] # DECORATOR
+release_date = "2015-08-28"
+bpm = "143"
+
+[song.740] # Glory 3usi9
+release_date = "2015-08-28"
+bpm = "140"
+
+[song.832] # Hand in Hand
+release_date = "2016-08-31"
+bpm = "141"
+note = "原BPM为128\n全难度进行了提速处理"

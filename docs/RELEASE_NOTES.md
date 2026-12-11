@@ -1,3 +1,11 @@
+# 1.3.7 Future Tone UI 兼容、歌曲元数据排序与分层配置保护
+
+- **Future Tone（PS4）UI 适配**：适配 FT UI 选曲界面与自定义界面状态读取，支持跨页/跨类跳转定位；导出 `SearchIsPanelOpen` 供联动 Mod（如 `DivaExtraModuleSets`）自动避让悬浮角标。
+- **歌曲元数据与全表头排序**：新增 `data/song_metadata.toml`（含发售日期与 BPM 等元数据），支持歌曲列表表头点击升序／降序／默认循环排序，并将排序与筛选状态持久保存到 `ui_state.ini`。
+- **分层默认配置保护**：新增 `settings.default.ini` 作为安装包默认模板；用户已有的 `settings.ini` 升级覆盖时不会被覆写，首次启动缺失时自动按默认模板生成。
+
+已通过全部 23 项 CTest 自动验收。更新时先退出游戏，解压覆盖本 Mod 即可，个人 `settings.ini` 与 `ui_state.ini` 会自动保留。
+
 # 1.3.5 支持 New Classics 专属曲库与跨游戏风格自动切换
 
 - **支持 `mod_nc_pv_db.txt` / `mdata_nc_pv_db.txt`**：启用 `NewClassics.dll` 时，在常规 `mdata_pv_db.txt` / `mod_pv_db.txt` 之后按相同 Mod 优先级追加读取 NC 专属曲库文件（修复 `Retro Charts` 等曲包中 `[PD2]`、`[PDe]` 等仅在 NC 下加载的曲目搜索不到的问题）。

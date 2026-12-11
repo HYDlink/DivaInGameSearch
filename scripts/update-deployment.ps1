@@ -15,11 +15,11 @@ if([IO.Path]::GetDirectoryName($target) -ne [IO.Path]::GetFullPath((Join-Path $G
 if(-not (Test-Path -LiteralPath (Join-Path $target 'DivaInGameSearch.dll'))){ throw '没有找到本 Mod 的既有部署。' }
 $backup=Join-Path $projectRoot ('artifacts/deployment/update-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $backup | Out-Null
-$files=@('DivaInGameSearch.dll','MmlCpkBridge.dll','DivaTextureDecoder.dll','config.toml')
+$files=@('DivaInGameSearch.dll','MmlCpkBridge.dll','DivaTextureDecoder.dll','config.toml','settings.default.ini','data/song_metadata.toml')
 $backupFiles=@($files | Where-Object { Test-Path -LiteralPath (Join-Path $target $_) })
 $newFiles=@($files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $target $_)) })
 if($null -ne $ShortcutVk){ $backupFiles+=@('settings.ini') }
-$preserved=@('settings.ini','favorites.txt')
+$preserved=@('settings.ini','favorites.txt','song_metadata.toml','ui_state.ini')
 $originalSettings=@{}
 foreach($file in $preserved){
   $path=Join-Path $target $file
@@ -36,6 +36,7 @@ try{
   foreach($file in $files){
     $source=Join-Path $projectRoot "artifacts/release/DivaInGameSearch/$file"
     $destination=Join-Path $target $file
+    New-Item -ItemType Directory -Force (Split-Path $destination -Parent) | Out-Null
     Copy-Item -LiteralPath $source -Destination ($destination+'.new')
     if((Get-FileHash $source).Hash -ne (Get-FileHash ($destination+'.new')).Hash){ throw "更新校验失败：$file" }
     Move-Item -LiteralPath ($destination+'.new') -Destination $destination -Force
@@ -51,9 +52,9 @@ try{
   }
   foreach($file in $originalSettings.Keys){ if((Get-FileHash (Join-Path $target $file)).Hash -ne $originalSettings[$file]){ throw "用户设置意外变更：$file" } }
   if((Get-FileHash $loaderConfig).Hash -ne $loaderHash){ throw '全局加载器配置意外变化。' }
-  $record=[ordered]@{ 时间=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); 版本='1.3.5'; 部署目录=$target; 备份=$backup; 更新文件=$backupFiles; 快捷键更新=$ShortcutVk; 预期设置哈希=$originalSettings; 全局配置哈希=$loaderHash; DLL哈希=(Get-FileHash (Join-Path $target 'DivaInGameSearch.dll')).Hash; 结果='文件更新与读回校验通过，实际游戏效果待重启复测' }
+  $record=[ordered]@{ 时间=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); 版本='1.3.7'; 部署目录=$target; 备份=$backup; 更新文件=$backupFiles; 快捷键更新=$ShortcutVk; 预期设置哈希=$originalSettings; 全局配置哈希=$loaderHash; DLL哈希=(Get-FileHash (Join-Path $target 'DivaInGameSearch.dll')).Hash; 结果='文件更新与读回校验通过，实际游戏效果待重启复测' }
   $record | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $backup 'update.json')
-  Write-Output '已更新本 Mod 至 1.3.5，默认快捷键为 Ctrl+F。'
+  Write-Output '已更新本 Mod 至 1.3.7，默认快捷键为 Ctrl+F。'
   Write-Output "旧版 DLL 和诊断备份：$backup"
   Write-Output '收藏、界面设置和全局曲包加载配置保持不变。'
 }catch{

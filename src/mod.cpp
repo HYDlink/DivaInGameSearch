@@ -178,7 +178,7 @@ __declspec(dllexport) void Init() {
         } else diva::SubmitSongNavigation(request,available,message);
         diva::App().view.status=message;Log(message);
     };
-    Log("已初始化原生搜索 1.3.5，进程="+std::to_string(GetCurrentProcessId())+"，诊断日志追加写入；默认 Ctrl+F；曲库后台读取，无外部服务。");
+    Log("已初始化原生搜索 1.3.7，进程="+std::to_string(GetCurrentProcessId())+"，诊断日志追加写入；默认 Ctrl+F；曲库后台读取，无外部服务。");
 }
 // 所有 Mod 完成 Init 后再安装链式输入隔离。
 __declspec(dllexport) void PostInit() {
@@ -298,4 +298,6 @@ __declspec(dllexport) void OnFrame(IDXGISwapChain* chain) {
 }
 // DML 尺寸回调；参数 chain 为已调整大小的交换链，本 Mod 不持有后缓冲引用。
 __declspec(dllexport) void OnResize(IDXGISwapChain* chain) { (void)chain; }
+// 供同进程 Mod（如 DivaExtraModuleSets）查询搜索面板是否处于打开状态，以便自动避让 HUD 角标。
+__declspec(dllexport) int SearchIsPanelOpen() { return diva::App().view.open?1:0; }
 }

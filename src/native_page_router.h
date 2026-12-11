@@ -19,6 +19,12 @@ struct NativePageSnapshot {
     int model=-1;
     bool idle=false;
 };
+// 动态读取 base + 0x14AB9E3 判定是否处于 PS4 Future Tone UI 模式（不在 Init 缓存）。
+bool IsFutureToneMode(uintptr_t base);
+// 返回最近 250ms 内仍在运行控制帧且未销毁的 PVselPS4 实例指针，否则返回 0。
+uintptr_t ActivePvSelPs4();
+bool IsPs4PlaylistMode(uintptr_t base);
+bool IsPs4SurvivalMode(uintptr_t base);
 // 参数 base 为已通过 SHA-256 核验的动态基址；只读当前页面，不扫描驻留对象。
 NativePageSnapshot ReadNativePage(uintptr_t base);
 // 参数 page 为只读页面快照；返回是否来自播放列表自定义外层状态（Mode::Game、子状态 PlaylistSel／Game）。

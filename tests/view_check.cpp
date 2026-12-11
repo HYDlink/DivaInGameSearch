@@ -325,6 +325,56 @@ int main(int argc,char** argv) {
             {std::ofstream out(tempDir/"settings.ini",std::ios::binary|std::ios::trunc);out<<"ui_scale=auto\n";}
             scaled.ReloadStyle();
             Check(scaled.uiScale==0.0f && scaled.fontDirty && scaled.windowLayoutDirty,"ui_scale=auto 重载未生效");
+            // 验证 settings.ini 缺失时从 settings.default.ini 首次生成，已有 settings.ini 永不覆盖。
+            const auto freshDir=tempDir/"fresh";
+            diva::fs::create_directories(freshDir);
+            {std::ofstream out(freshDir/"settings.default.ini",std::ios::binary|std::ios::trunc);out<<"font_size=21\n";}
+            diva::View fresh;fresh.home=freshDir;fresh.ReloadStyle();
+            Check(diva::fs::exists(freshDir/"settings.ini") && std::abs(fresh.fontSize-21.0f)<0.01f,"settings.ini 未从 settings.default.ini 自动生成");
+            // 验证表头三态点击排序循环与 ui_state.ini 记忆。
+            fresh.CycleSongSort(diva::SongSortColumn::Bpm);
+            Check(fresh.query.sortColumn==diva::SongSortColumn::Bpm && fresh.query.sortDirection==diva::SortDirection::Ascending && fresh.resetSelectionToTop,"首次点击表头应为升序并置顶");
+            fresh.CycleSongSort(diva::SongSortColumn::Bpm);
+            Check(fresh.query.sortColumn==diva::SongSortColumn::Bpm && fresh.query.sortDirection==diva::SortDirection::Descending,"二次点击表头应为降序");
+            fresh.CycleSongSort(diva::SongSortColumn::Bpm);
+            Check(fresh.query.sortColumn==diva::SongSortColumn::Default && fresh.query.sortDirection==diva::SortDirection::None,"三次点击表头应恢复默认排序");
+            fresh.CycleSongSort(diva::SongSortColumn::ReleaseDate);
+            fresh.query.pack="原版";fresh.query.difficulty=2;
+            fresh.SaveCurrentUiState();
+            if(fresh.uiStateSave.valid()) fresh.uiStateSave.get();
+            diva::View restored;restored.home=freshDir;restored.LoadSavedUiState();
+            Check(restored.query.sortColumn==diva::SongSortColumn::ReleaseDate && restored.query.sortDirection==diva::SortDirection::Ascending && restored.query.pack=="原版" && restored.query.difficulty==2,"ui_state.ini 恢复排序或筛选失败");
+            // 验证反复切换缩放档位与主题时 ApplyUiTheme 幂等，不会因 ScaleAllSizes 累乘导致 WindowMinSize 爆炸。
+            const ImGuiStyle baseStyle;
+            ImGuiStyle testStyle;
+            const float scales[]={1.7f,2.0f,2.3f,1.0f,1.25f,1.5f,1.7f,2.0f,2.3f,1.7f};
+            for(float s:scales) {
+                diva::SetUiScale(s);
+                diva::ApplyUiTheme(testStyle);
+            }
+            const float expectedMinW=std::floor(baseStyle.WindowMinSize.x*1.7f);
+            const float expectedMinH=std::floor(baseStyle.WindowMinSize.y*1.7f);
+            Check(std::abs(testStyle.WindowMinSize.x-expectedMinW)<=1.5f && std::abs(testStyle.WindowMinSize.y-expectedMinH)<=1.5f,"反复切换缩放后 WindowMinSize 出现累乘膨胀");
+            diva::SetUiScale(1.0f);
+            diva::ApplyUiTheme(testStyle);
+            Check(std::abs(testStyle.WindowMinSize.x-baseStyle.WindowMinSize.x)<=0.5f,"恢复 1.0 缩放后 WindowMinSize 未还原");
+            // 验证风格下拉框按曲库动态隐藏空风格，且当前已选中空风格时保底显示。
+            diva::Catalog arcadeOnly;
+            {
+                diva::Song s; s.id=10; s.name="Arcade"; s.charts[0][3].available=true; diva::PrepareSong(s);
+                arcadeOnly.songs.push_back(s);
+                diva::CountPackSongs(arcadeOnly);
+            }
+            Check(diva::StyleOptionVisible(&arcadeOnly,0,0) && !diva::StyleOptionVisible(&arcadeOnly,1,0) && !diva::StyleOptionVisible(&arcadeOnly,2,0),"仅街机曲库未隐藏主机/混合空风格");
+            Check(diva::StyleOptionVisible(&arcadeOnly,0,2) && !diva::StyleOptionVisible(&arcadeOnly,1,2) && diva::StyleOptionVisible(&arcadeOnly,2,2),"当前选中空风格时未保底显示");
+            Check(diva::StyleOptionVisible(nullptr,0,0) && !diva::StyleOptionVisible(nullptr,1,0) && diva::StyleOptionVisible(nullptr,2,2),"曲库未就绪时风格显示兜底异常");
+            diva::Catalog withConsole=arcadeOnly;
+            withConsole.songs[0].charts[1][3].available=true;
+            diva::CountPackSongs(withConsole);
+            Check(diva::StyleOptionVisible(&withConsole,0,0) && diva::StyleOptionVisible(&withConsole,1,0) && !diva::StyleOptionVisible(&withConsole,2,0),"有主机曲目时未显示主机风格或未隐藏混合风格");
+            withConsole.songs[0].charts[2][3].available=true;
+            diva::CountPackSongs(withConsole);
+            Check(diva::StyleOptionVisible(&withConsole,0,0) && diva::StyleOptionVisible(&withConsole,1,0) && diva::StyleOptionVisible(&withConsole,2,0),"三种风格均有曲目时未全部显示");
             std::error_code ec;diva::fs::remove_all(tempDir,ec);
         }
         ImGui::DestroyContext(context);

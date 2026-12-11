@@ -19,8 +19,13 @@ using namespace native;
 namespace {
 using OuterFrame=uintptr_t(__fastcall*)();
 using ObjectFrame=uintptr_t(__fastcall*)(void*);
+using Ps4BoolFrame=bool(__fastcall*)(void*);
+using BoolNoArgFn=bool(__fastcall*)();
 OuterFrame originalOuter=nullptr;
 ObjectFrame originalSong=nullptr,originalState=nullptr;
+Ps4BoolFrame originalPs4Ctrl=nullptr,originalPs4Dest=nullptr;
+std::atomic<uintptr_t> activePvSelPs4{0};
+std::atomic<uint64_t> lastPvSelPs4Tick{0};
 uintptr_t imageBase=0;
 bool installed=false;
 std::mutex routeMutex;
@@ -82,6 +87,19 @@ bool DefaultOuterRequest(int mode) {
 }
 // 参数 pvid/song 为来源歌曲编号与选曲对象；先保存有效PVID再进入自定义。
 bool DefaultSongCustomize(int pvid,uintptr_t song) {
+    if(IsFutureToneMode(imageBase)) {
+        if(!song || pvid<=0) return false;
+        if(!IsExecutable(imageBase+rva::kPvSelPs4SaveState) || !IsExecutable(imageBase+rva::kActivateCustomize)
+            || !IsExecutable(imageBase+rva::kPvSelPs4HideSelector)) return false;
+        int32_t rawPvId=-1;
+        if(!ReadAt(song+pv_sel_ps4::kPvId,rawPvId) || rawPvId<=0) return false;
+        __try {
+            reinterpret_cast<void(__fastcall*)(void*)>(imageBase+rva::kPvSelPs4SaveState)(reinterpret_cast<void*>(song));
+            if(!reinterpret_cast<uint8_t(__fastcall*)(int,void*)>(imageBase+rva::kActivateCustomize)(rawPvId,nullptr)) return false;
+            reinterpret_cast<void(__fastcall*)(void*,uint8_t)>(imageBase+rva::kPvSelPs4HideSelector)(reinterpret_cast<void*>(song),1);
+            return true;
+        } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+    }
     __try {
         if(!reinterpret_cast<uint8_t(__fastcall*)(int,void*)>(imageBase+rva::kActivateCustomize)(pvid,nullptr)) return false;
         reinterpret_cast<void(__fastcall*)(void*,uint8_t)>(imageBase+rva::kHideSelector)(reinterpret_cast<void*>(song),1);return true;
@@ -192,7 +210,9 @@ bool SameConfiguration(const NativePageSnapshot& a,const NativePageSnapshot& b) 
 }
 // 参数 s 为已核查页面；识别播放列表来源的自定义上下文。
 bool PlaylistCustomization(const NativePageSnapshot& s) {
-    return s.controller && s.mode==Mode::Game && s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game;
+    return s.controller && s.mode==Mode::Game
+        && ((s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game)
+            || (IsFutureToneMode(imageBase) && IsPs4PlaylistMode(imageBase)));
 }// 参数 text/success 为最终反馈与结果；不在失败后自动恢复或再发导航。
 void Finish(const std::string& text,bool success=false,CustomizationStage stage=CustomizationStage::None,const std::string& detail={}) {
     route.phase=RoutePhase::Done;route.status.message=text;route.status.completed=true;route.status.succeeded=success;
@@ -206,6 +226,10 @@ void Advance(RoutePhase phase,const std::string& text) {
 // 仅认证空闲来源；父页只开放已实测的模型光标0，不改写玩家的父页选择。参数 target 为最终目标页。
 bool SupportedSource(const NativePageSnapshot& s,NativePage target) {
     if(!s.idle || s.page==target) return false;
+    if(s.page==NativePage::Song && IsFutureToneMode(imageBase)) {
+        int32_t rawPvId=-1;
+        if(!s.song || !ReadAt(s.song+pv_sel_ps4::kPvId,rawPvId) || rawPvId<=0) return false;
+    }
     return s.page==NativePage::Home || s.page==NativePage::Song || s.page==NativePage::Module
         || s.page==NativePage::Hair || s.page==NativePage::Accessory
         || (s.page==NativePage::Parent && s.parentPhase==1 && s.parentCursor==0);
@@ -290,7 +314,7 @@ void OnSongBoundary(int boundary,uintptr_t object) {
             if(songRoute.returnMode!=Mode::Game || s.pvid!=songRoute.sourcePvid) {FinishSong(Tr(Tx::songroute_song_mismatch));return;}
             songRoute.source=s;AdvanceSong(SongPhase::SongArrival,Tr(Tx::songroute_back_song));
         } else if(s.page==NativePage::Home && s.idle) {
-            if(songRoute.returnMode!=Mode::Customize) {FinishSong(Tr(Tx::songroute_home_mismatch));return;}
+            if(songRoute.returnMode!=Mode::Customize && !(IsFutureToneMode(imageBase) && songRoute.returnMode==Mode::CsMenu)) {FinishSong(Tr(Tx::songroute_home_mismatch));return;}
             songRoute.source=s;AdvanceSong(SongPhase::HomeBoundary,Tr(Tx::songroute_back_home));
         }
         return;
@@ -419,18 +443,82 @@ uintptr_t __fastcall StateHook(void* object) {
     ForwardItemFrame(reinterpret_cast<uintptr_t>(object));
     OnBoundary(2,reinterpret_cast<uintptr_t>(object));if(nativePerformance)nativePerformance(PerformanceNow()-begin);return result;
 }
+// FT UI 选曲任务控制帧：记录真实 PVselPS4 实例并维持心跳。
+bool __fastcall Ps4CtrlHook(void* object) {
+    const bool result=originalPs4Ctrl(object);
+    const auto address=reinterpret_cast<uintptr_t>(object);
+    if(address) {
+        activePvSelPs4.store(address,std::memory_order_release);
+        lastPvSelPs4Tick.store(GetTickCount64(),std::memory_order_release);
+    }
+    const auto begin=PerformanceNow();
+    OnBoundary(1,address);
+    if(nativePerformance) nativePerformance(PerformanceNow()-begin);
+    return result;
 }
+// FT UI 选曲任务销毁帧：立即清零实例指针，避免悬垂读取。
+bool __fastcall Ps4DestHook(void* object) {
+    uintptr_t expected=reinterpret_cast<uintptr_t>(object);
+    if(activePvSelPs4.compare_exchange_strong(expected,0,std::memory_order_acq_rel)) {
+        lastPvSelPs4Tick.store(0,std::memory_order_release);
+    }
+    return originalPs4Dest(object);
+}
+bool CallPs4Bool(uintptr_t base,uintptr_t rva) {
+    if(!base || !IsExecutable(base+rva)) return false;
+    __try { return reinterpret_cast<BoolNoArgFn>(base+rva)(); }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+}
+
+bool IsFutureToneMode(uintptr_t base) {
+    uint8_t flag=0;
+    return base && ReadAt(base+rva::kFutureToneMode,flag) && flag!=0;
+}
+uintptr_t ActivePvSelPs4() {
+    const uintptr_t sel=activePvSelPs4.load(std::memory_order_acquire);
+    const uint64_t tick=lastPvSelPs4Tick.load(std::memory_order_acquire);
+    if(!sel || !tick || GetTickCount64()-tick>250) return 0;
+    return sel;
+}
+bool IsPs4PlaylistMode(uintptr_t base) { return CallPs4Bool(base,rva::kPvSelPs4IsPlaylist); }
+bool IsPs4SurvivalMode(uintptr_t base) { return CallPs4Bool(base,rva::kPvSelPs4IsSurvival); }
 
 // 参数 page 为只读页面快照；对外暴露播放列表来源判定，使动作执行器把事务绑定到同一外层子状态。
 bool IsPlaylistCustomization(const NativePageSnapshot& page) {return PlaylistCustomization(page);}
 
 NativePageSnapshot ReadNativePage(uintptr_t base) {
     NativePageSnapshot s;if(!base) return s;
+    const bool ftUi=IsFutureToneMode(base);
     if(!ReadAt(base+mode_info::kCurrent,s.mode) || !ReadAt(base+mode_info::kProc,s.modeProc) || !ReadAt(base+mode_info::kShift,s.modeShift)
         || !ReadAt(base+mode_info::kSubCurrent,s.subCurrent) || !ReadAt(base+mode_info::kSubNext,s.subNext) || !ReadAt(base+mode_info::kSubProc,s.subProc)
-        || !ReadAt(base+mode_info::kSubShift,s.subShift) || !ReadAt(base+rva::kCustomizeTask+customize_task::kController,s.controller) || !ReadAt(base+rva::kPvSelectorSwitch,s.song)) return s;
+        || !ReadAt(base+mode_info::kSubShift,s.subShift) || !ReadAt(base+rva::kCustomizeTask+customize_task::kController,s.controller)) return s;
+    if(ftUi) {
+        s.song=ActivePvSelPs4();
+    } else if(!ReadAt(base+rva::kPvSelectorSwitch,s.song)) return s;
     const bool outerIdle=s.modeProc==ModeProc::Ctrl && s.subProc==ModeProc::Ctrl && !s.modeShift && !s.subShift;
     if(!s.controller) {
+        if(ftUi) {
+            if(!s.song && outerIdle && s.mode==Mode::CsMenu
+                && s.subCurrent==ModeSub::CsMenu && s.subNext==ModeSub::CsCommerce) {
+                s.page=NativePage::Home;s.idle=true;
+                return s;
+            }
+            int32_t s68=0;
+            if(s.song && outerIdle && !IsPs4SurvivalMode(base) && !IsPs4PlaylistMode(base)
+                && ReadAt(s.song+pv_sel_ps4::kConfirmState,s68)
+                && s68==pv_sel_ps4::kStateIdle
+                && ReadAt(s.song+pv_sel_ps4::kState,s.songState) && s.songState==pv_sel_ps4::kStateIdle
+                && ReadAt(s.song+pv_sel_ps4::kPvId,s.pvid)) {
+                if(s.pvid==-2) {
+                    uintptr_t data2=0,entry=0;int32_t randId=-1;
+                    if(ReadAt(s.song+pv_sel_ps4::kRandomPv,data2) && data2
+                        && ReadAt(data2,entry) && entry && ReadAt(entry,randId) && randId>0 && randId<10000000) s.pvid=randId;
+                }
+                if(s.pvid>0 && s.pvid<10000000) { s.page=NativePage::Song;s.idle=true; }
+            }
+            return s;
+        }
         if(!s.song && s.mode==Mode::MenuSwitch && s.subCurrent==ModeSub::MenuSwitchHome && s.subNext==ModeSub::MenuSwitchUnk43 && outerIdle) {s.page=NativePage::Home;s.idle=true;}
         int32_t member=0;
         if(s.song && s.mode==Mode::Game && s.subCurrent==ModeSub::PvSel && s.subNext==ModeSub::PlaylistSel && outerIdle
@@ -439,7 +527,11 @@ NativePageSnapshot ReadNativePage(uintptr_t base) {
         return s;
     }
     uintptr_t table=0;
-    if(!outerIdle || !((s.mode==Mode::Game && ((s.subCurrent==ModeSub::PvSel && s.subNext==ModeSub::PlaylistSel) || (s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game))) || (s.mode==Mode::Customize && s.subCurrent==ModeSub::CsCustomizeSel && s.subNext==ModeSub::CsUnk37))
+    const bool outerMatchesCustomize=ftUi
+        ? (s.mode==Mode::Game || s.mode==Mode::Customize || s.mode==Mode::CsMenu)
+        : ((s.mode==Mode::Game && ((s.subCurrent==ModeSub::PvSel && s.subNext==ModeSub::PlaylistSel) || (s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game)))
+            || (s.mode==Mode::Customize && s.subCurrent==ModeSub::CsCustomizeSel && s.subNext==ModeSub::CsUnk37));
+    if(!outerIdle || !outerMatchesCustomize
         || !ReadAt(s.controller+0x18,s.configuration) || !s.configuration
         || !ReadAt(s.controller+0x998,s.manager) || !ReadAt(s.manager,table) || table!=base+rva::kSceneManagerVtable
         || !ReadAt(s.manager+scene_manager::kTreeHead,s.head) || !ReadAt(s.manager+scene_manager::kCurrentNode,s.node) || !Contains(s.head,s.node)
@@ -481,6 +573,18 @@ bool InitializeNativePageRouter(uintptr_t base) {
     if(result==NO_ERROR) result=DetourAttach(reinterpret_cast<PVOID*>(&originalState),reinterpret_cast<void*>(&StateHook));
     if(result!=NO_ERROR) {DetourTransactionAbort();return false;}
     if(DetourTransactionCommit()!=NO_ERROR) return false;
+    // 可选挂接 FT UI 的 PVselPS4Ctrl / PVselPS4Dest，独立事务不影响 NSW 既有路由。
+    if(IsExecutable(base+rva::kPvSelPs4Ctrl) && IsExecutable(base+rva::kPvSelPs4Dest)) {
+        originalPs4Ctrl=reinterpret_cast<Ps4BoolFrame>(base+rva::kPvSelPs4Ctrl);
+        originalPs4Dest=reinterpret_cast<Ps4BoolFrame>(base+rva::kPvSelPs4Dest);
+        DetourTransactionBegin();DetourUpdateThread(GetCurrentThread());
+        LONG ps4Res=DetourAttach(reinterpret_cast<PVOID*>(&originalPs4Ctrl),reinterpret_cast<void*>(&Ps4CtrlHook));
+        if(ps4Res==NO_ERROR) ps4Res=DetourAttach(reinterpret_cast<PVOID*>(&originalPs4Dest),reinterpret_cast<void*>(&Ps4DestHook));
+        if(ps4Res!=NO_ERROR || DetourTransactionCommit()!=NO_ERROR) {
+            if(ps4Res!=NO_ERROR) DetourTransactionAbort();
+            originalPs4Ctrl=nullptr;originalPs4Dest=nullptr;
+        }
+    }
     installed=true;InitializeModuleActions(base);
     // 发型／道具原生 Profile 只按已认证规格登记；规格为空时不开放任何定位、预览或更换。
     InitializeCustomizationItemProfiles(base);return true;
@@ -725,7 +829,7 @@ bool SubmitSongNavigation(const Request& request,bool available,std::string& mes
     if(!available || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) {message=Tr(Tx::songroute_target_bad);return false;}
     if(!installed || !songSubmit) {message=Tr(Tx::songroute_not_ready);return false;}
     const auto s=ReadNativePage(imageBase);
-    // 播放列表自定义返回协议尚未认证，禁止借用普通选曲跨页事务。
+    // 播放列表来源的自定义退出回到播放列表而非普通选曲，保持拦截；FT UI 主菜单与普通选曲自定义已支持完整跨页路由。
     if(PlaylistCustomization(s)) {message=Tr(Tx::songroute_page_not_certified);return false;}
     const bool doubleBody=request.origin==SongOrigin::BodyDoubleClick && request.queryRevision
         && request.firstClickPvid==request.pvid && request.firstClickRevision==request.queryRevision;

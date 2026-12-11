@@ -109,6 +109,20 @@ constexpr uintptr_t kChangeSortFilter=0x6F2F40;         // [NC] PVSelectorSwitch
 constexpr uintptr_t kPvListSetSelectedIndex=0x217500;   // [NC] PVListSetSelectedIndex
 constexpr uintptr_t kHideSelector=0x6EECD0;             // [自拟] void(song*,uint8)，选曲按 R 进自定义前隐藏选曲
 
+// ---- PS4 Future Tone UI（ps4.dll / PVselPS4，详见 shared/docs/FT_UI_COMPATIBILITY_REFERENCE.md） ----
+constexpr uintptr_t kFutureToneMode=0x14AB9E3;          // [NC][ps4.dll] bool，ps4.dll 在 init() 置 1，须 PostInit/运行期动态读取
+constexpr uintptr_t kPvSelPs4Ctrl=0x2033C0;             // [NC][PE核对] bool __fastcall PVselPS4Ctrl(void* sel)
+constexpr uintptr_t kPvSelPs4Dest=0x204DA0;             // [NC][PE核对] bool __fastcall PVselPS4Dest(void* sel)
+constexpr uintptr_t kPvSelPs4CreateSortedPvList=0x206C30;// [NC][PE核对] void __fastcall PVselPS4CreateSortedPVList(void* sel)
+constexpr uintptr_t kPvSelPs4ChangeSortFilter=0x2078D0; // [NC][PE核对] void __fastcall PVselPS4ChangeSortFilter(void* sel, int32_t dir)
+constexpr uintptr_t kPvSelPs4InitCommonMenu=0x211D00;   // [NC][PE核对] void __fastcall InitCommonMenuPVList(void* cmn, void* list)
+constexpr uintptr_t kPvSelPs4IsPlaylist=0x22A7F0;       // [NC][PE核对] bool __fastcall IsPlaylistMode()
+constexpr uintptr_t kPvSelPs4IsSurvival=0x23B6A0;       // [NC][PE核对] bool __fastcall IsSurvivalMode()
+constexpr uintptr_t kPvSelPs4SaveState=0x2028E0;        // [PE核对] void __fastcall SavePvSelPs4State(void* sel)
+constexpr uintptr_t kPvSelPs4HideSelector=0x202450;     // [PE核对] void __fastcall HidePvSelPs4(void* sel, uint8_t hide)
+constexpr uintptr_t kGetGlobalPvInfo=0x1D6520;          // [NC] GlobalPVInfo* __fastcall GetGlobalPVInfo()
+constexpr uintptr_t kIsCustomizeSelTaskReady=0x1DE790;  // [NC][PE核对] bool __fastcall IsCustomizeSelTaskReady()
+
 // 上次选曲记录，菜单初始化时从这里恢复。[QS] LAST_SELECT_*
 constexpr uintptr_t kLastSelectDifficulty=0x12B634C;    // [QS] DIFF_TYPE
 constexpr uintptr_t kLastSelectPvId=0x12B6350;          // [QS] PVID
@@ -212,6 +226,34 @@ constexpr uintptr_t kEdition=0x262CC;           // edition
 // 选曲里可见 PVID 的成员偏移要从 rva::kVisiblePvidMember 现读，再减去这个差值。[QS]
 constexpr int32_t kVisiblePvidBias=0x9C8;
 constexpr int32_t kVisiblePvidMemberMax=0x100000;   // [自拟] 读到的成员偏移的合理上限
+}
+
+// [NC][ps4.dll][MMS] PS4 Future Tone UI 选曲任务 PVselPS4 的字段偏移（相对 PVselPS4* this）。
+namespace pv_sel_ps4 {
+constexpr uintptr_t kConfirmState=0x68;                 // [ps4.dll][实机已核对] int32_t，确认过程 6->7->8，== 8 为模式选择弹窗
+constexpr int32_t kConfirmSetup=7;
+constexpr int32_t kConfirmWindow=8;
+constexpr uintptr_t kState=0x6C;                        // [NC] int32_t，== 6 为浏览选曲稳定态
+constexpr int32_t kStateIdle=6;
+constexpr uintptr_t kCommonMenu=0x55E8;                 // [NC] CommonMenu (0x10)
+constexpr uintptr_t kAltPvId=0x36A30;                   // [ps4.dll] int32_t，辅助可见 PV ID
+constexpr uintptr_t kSelPvList=0x36EE8;                 // [NC] SelPvList (0x120)
+constexpr uintptr_t kSelTargetIndex=kSelPvList+0xE0;    // [自拟] SelPvList 目标下标
+constexpr uintptr_t kSelPvData=kSelPvList+0xF0;         // [NC] SelPvList::pv_data (+0x36FD8)
+constexpr uintptr_t kSortedPvLists=0x37008;             // [NC] prj::vector<PvDataPS4>[32]
+constexpr int32_t kSortedPvListStride=0x18;             // sizeof(prj::vector)
+constexpr uintptr_t kPvDataSize=0x50;                   // [NC] sizeof(PvDataPS4) = 0x50（NSW 为 0x48）
+constexpr uintptr_t kCurPvList=0x37308;                 // [NC] cur_pv_list
+constexpr uintptr_t kRandomPv=0x37328;                  // [NC] PvDataPS4 (0x50)
+constexpr uintptr_t kAllSortIndex=0x373CC;              // [NC] all_sort_index
+constexpr uintptr_t kCurSortIndex=0x373D0;              // [NC] cur_sort_index
+constexpr uintptr_t kPvId=0x373DC;                      // [NC] pv_id（-2 为随机曲）
+constexpr uintptr_t kSortMode=0x373E0;                  // [NC] sort_mode (0..3)
+constexpr uintptr_t kSortIndices=0x373E4;               // [MMS][实机已核对][dumpbin 0x1402078D0] sort_indices[4]
+constexpr uintptr_t kSortChangeDir=0x373F4;             // [MMS][实机已核对][dumpbin 0x1402078D0] sort_change_dir
+constexpr std::array<int32_t,4> kAllSongsSortIndex{10,19,6,5};  // [实机已核对] 各 sort_mode 下全曲分组下标
+constexpr uintptr_t kDifficulty=0x373F8;                // [NC] difficulty
+constexpr uintptr_t kEdition=0x373FC;                   // [NC] edition
 }
 
 // [自拟] rva::kCustomizeTask 的字段。见 OUTER_NATIVE_ROUTING_VERIFIED.md。

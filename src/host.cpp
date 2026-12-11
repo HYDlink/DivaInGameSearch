@@ -230,7 +230,7 @@ UiWhiteDecision Host::SyncUiWhite(bool knownLuma) {
 void Host::Init(const fs::path& home,const fs::path& game) {
     std::lock_guard lock(mutex);
     if(context) return;
-    view.home=home; view.game=game; view.ReloadStyle();
+    view.home=home; view.game=game; view.ReloadStyle(); view.LoadSavedUiState();
     auto old=ImGui::GetCurrentContext(); context=ImGui::CreateContext();
     SetupStyle(view.fontSize); view.fontDirty=false; ImGui::SetCurrentContext(old);
     // 为服装卡片提供按目录代数校验的 CPU 像素快照；不向 ImGui 传递游戏裸纹理。

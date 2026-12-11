@@ -1,5 +1,6 @@
 #include "core.h"
 #include "user_song_aliases.h"
+#include "song_metadata.h"
 #include "i18n.h"
 #include <toml.hpp>
 #include <algorithm>
@@ -198,6 +199,7 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
         }
     }
     ApplyUserSongAliases(songs,translatedNames,home,out);
+    ApplySongMetadata(songs,home,out);
     std::set<std::string> packs;
     for(auto& [id,song]:songs) {
         for(const auto& translated:translatedNames[id]) {

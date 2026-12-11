@@ -14,6 +14,21 @@ struct Chart {
     std::string script, source;
     bool available = false;
 };
+struct BpmValue {
+    // 原始展示文本（如 "175"、"169.37"、"133~267"）及解析后的区间上下限。
+    std::string text;
+    float minBpm = 0.0f, maxBpm = 0.0f;
+    bool available = false;
+};
+struct SongMetadata {
+    // 公开日期（YYYYMMDD，0 表示缺失）与 ExExtreme 公开日期。
+    int releaseDate = 0, exexReleaseDate = 0;
+    // 各难度（Easy / Normal / Hard / Extreme / ExExtreme）对应 BPM。
+    std::array<BpmValue, 5> bpm{};
+    // 变速/额外说明，用于 BPM 单元格 Tooltip。
+    std::string note;
+    bool bpmVaries = false;
+};
 struct Song {
     // 逻辑歌曲编号，不使用物理脚本编号代替。
     int id = 0;
@@ -22,23 +37,30 @@ struct Song {
     std::string nameKey,englishKey;
     std::vector<std::string> sources;
     std::array<std::array<Chart, 5>, 3> charts;
+    SongMetadata metadata;
     bool hidden = false;
 };
+enum class SongSortColumn { Default = 0, Name, ReleaseDate, Bpm, Easy, Normal, Hard, Extreme, ExExtreme, Pvid };
+enum class SortDirection { None = 0, Ascending, Descending };
 struct Catalog {
     // 不可变曲库快照与中文诊断信息。
     std::vector<Song> songs;
     std::vector<std::string> packs, diagnostics;
     // 每种风格下各来源关联的歌曲数，与同风格下筛选该来源的结果数一致。
     std::array<std::map<std::string,size_t>,3> packSongCounts;
+    // 每种风格下未隐藏且至少有一个可用谱面的歌曲数。
+    std::array<size_t,3> styleSongCounts{};
     std::string configurationKey;
     bool requiresRestart=false;
     double milliseconds = 0;
 };
 struct Query {
-    // 查询文本、来源过滤、搜索模式、风格、难度和全局排序（0 相关度、1 PVID、2 名称、3 等级降序、4 等级升序）。
+    // 查询文本、来源过滤、搜索模式、风格、难度和全表头三态排序（列 + 方向）。
     std::string text, pack;
     bool modMode = false, favoritesOnly = false;
-    int style = 0, difficulty = -1, sort = 0;
+    int style = 0, difficulty = -1;
+    SongSortColumn sortColumn = SongSortColumn::Default;
+    SortDirection sortDirection = SortDirection::None;
 };
 struct Result { size_t index; int score; };
 // 将 UTF-8 文本转换为 Windows Unicode；参数 text 为输入文本。
@@ -55,8 +77,10 @@ std::string Romanize(const std::string& text);
 std::string RomanizeVariant(std::string text);
 // 构建检索键；参数 song 为完整合并后的歌曲。
 void PrepareSong(Song& song);
-// 统计各来源在三种风格下关联的歌曲数；参数 catalog 为待发布的曲库。
+// 统计各来源及各风格下可用歌曲数；参数 catalog 为待发布的曲库。
 void CountPackSongs(Catalog& catalog);
+// 判断风格选项是否在下拉框中显示：街机或当前已选风格始终保留，其余风格仅在有可用曲目时显示。
+bool StyleOptionVisible(const Catalog* catalog, int style, int currentStyle);
 // 在完整曲库执行过滤与排序；参数 catalog/query/favorites 分别为快照、条件和收藏。
 std::vector<Result> Search(const Catalog& catalog, const Query& query, const std::set<int>& favorites);
 // 后台读取基础元数据与实际 DML 配置；参数 home/game 为本 Mod 和游戏根目录。

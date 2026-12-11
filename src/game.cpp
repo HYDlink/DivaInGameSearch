@@ -2,6 +2,7 @@
 #include "game.h"
 #include "host.h"
 #include "native_memory.h"
+#include "native_page_router.h"
 #include <detours.h>
 #include <Psapi.h>
 #include <atomic>
@@ -37,6 +38,14 @@ static bool ReadNcGameStyle(int(__cdecl* fn)(),int& outStyle) {
 static bool CreateNativeList(uintptr_t address,uintptr_t object) {
     __try { return ((bool(__fastcall*)(void*))address)((void*)object); } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+// FT UI 的 PVselPS4CreateSortedPVList (0x206C30) 返回 void，严禁按 bool 读取 AL。
+static bool CreateNativePs4List(uintptr_t address,uintptr_t object) {
+    __try { ((void(__fastcall*)(void*))address)((void*)object); return true; } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// FT UI 设置列表下标后同步刷新 CommonMenu 可见区（0x211D00）。
+static bool InitCommonMenuList(uintptr_t address,uintptr_t cmn,uintptr_t list) {
+    __try { ((void(__fastcall*)(void*,void*))address)((void*)cmn,(void*)list); return true; } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 // 调用原生筛选刷新入口；参数 address/object 为入口和实际任务。
 static bool RefreshNativeList(uintptr_t address,uintptr_t object) {
     __try { ((void(__fastcall*)(void*,int))address)((void*)object,0);return true; } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -46,9 +55,9 @@ static bool HighlightNativeList(uintptr_t address,uintptr_t list,int index) {
     __try { ((void(__fastcall*)(void*,int,int))address)((void*)list,index,0);return true; } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 // 从 PC 实际可见向量查找逻辑 PVID；参数 object/pvid 为真实任务与目标编号。
-static int FindNativeIndex(uintptr_t object,int pvid) {
+static int FindNativeIndex(uintptr_t object,int pvid,uintptr_t selPvDataOffset=pv_selector::kSelPvData) {
     uintptr_t vector=0,begin=0,end=0;
-    if(!ReadAt(object+pv_selector::kSelPvData,vector) || !vector || !ReadAt(vector,begin) || !ReadAt(vector+8,end) || end<begin || (end-begin)%8 || (end-begin)/8>100000) return -1;
+    if(!ReadAt(object+selPvDataOffset,vector) || !vector || !ReadAt(vector,begin) || !ReadAt(vector+8,end) || end<begin || (end-begin)%8 || (end-begin)/8>100000) return -1;
     for(size_t i=0;i<(end-begin)/8;++i) {
         uintptr_t pv=0,data=0,entry=0;int id=-1;
         if(ReadAt(begin+i*8,pv) && pv && ReadAt(pv,data) && data && ReadAt(data,entry) && entry && ReadAt(entry,id) && id==pvid) return (int)i;
@@ -121,7 +130,12 @@ void GameMemory::Initialize() {
         || !(getterPage.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) { diagnostic=Tr(Tx::game_getter_page);return; }
     selectorObject=ReadSelectorObject(selectorGetter);
     supported=true;
-    diagnostic="已核对本机 PC 构建、输入隔离和实际选曲对象，支持普通歌曲选择界面。";
+    diagnostic=IsFutureToneUi()
+        ?"已核对本机 PC 构建并检测到 PS4 FT UI 模式，支持选曲直接定位、自定义页内搜索及跨页路由。"
+        :"已核对本机 PC 构建、输入隔离和实际选曲对象，支持普通歌曲选择界面。";
+}
+bool GameMemory::IsFutureToneUi() const {
+    return supported && IsFutureToneMode(base);
 }
 // 参数image/output为通过构建校验的主程序基址和固定32字节输出，调用与DML相同的只读语言目录获取器。
 static bool ReadLanguageDirectory(uintptr_t image,char* output) {
@@ -146,6 +160,14 @@ std::string GameMemory::CurrentLanguage() const {
 bool GameMemory::IsSongSearchPage() {
     const auto snapshot=Read();uintptr_t object=0;int state=-1,pvid=-1;
     if(snapshot.playlistSong) return true;
+    if(IsFutureToneUi()) {
+        int s68=-1;
+        object=ActivePvSelPs4();
+        return snapshot.supported && object && !IsPs4SurvivalMode(base) && snapshot.visiblePvid>0
+            && ReadAt(object+pv_sel_ps4::kConfirmState,s68) && s68!=pv_sel_ps4::kConfirmSetup && s68!=pv_sel_ps4::kConfirmWindow
+            && ReadAt(object+pv_sel_ps4::kState,state) && state==pv_sel_ps4::kStateIdle
+            && ReadAt(object+pv_sel_ps4::kPvId,pvid) && (pvid==snapshot.visiblePvid || pvid==-2);
+    }
     return snapshot.supported && snapshot.subCurrent==ModeSub::PvSel && snapshot.subNext==ModeSub::PlaylistSel && snapshot.subProc==ModeProc::Ctrl
         && (snapshot.mode==0 || snapshot.mode==1) && snapshot.visiblePvid>0
         && ReadAt(base+rva::kPvSelectorSwitch,object) && object && ReadAt(object+pv_selector::kState,state) && state==pv_selector::kStateIdle
@@ -170,25 +192,52 @@ Snapshot GameMemory::Read() {
         int ncStyle=0;
         if(ReadNcGameStyle(ncGetGameStyle,ncStyle)) s.style=ncStyle;
     }
-    if(!selectorObject && selectorGetter) selectorObject=ReadSelectorObject(selectorGetter);
-    int actualDiff=-1,actualExtra=-1;uint64_t mode=0;
-    if(selectorObject && ReadAt(selectorObject,s.visibleDifficulty) && ReadAt(selectorObject+4,actualExtra)
-        && ReadAt(selectorObject+0x18,mode)) {
-        actualDiff=s.visibleDifficulty;s.visibleDifficulty=actualExtra?kRequestExtraExtreme:actualDiff;s.mode=(int)mode;
-        if(actualDiff<0 || actualDiff>PvDifficulty::Extreme || actualExtra<0 || actualExtra>PvEdition::Extra) s.visibleDifficulty=-1;
-    } else { s.visiblePvid=-1;s.visibleDifficulty=-1;s.mode=-1; }
-    // 01:26:58 高亮爱言叶读到 48，01:29:24 切困难后仍为 48；演奏对象 PVID 在选曲中是 -1，不能复用。
-    uintptr_t menuObject=0;int member=0;
-    if(ReadAt(base+rva::kPvSelectorSwitch,menuObject) && menuObject && ReadAt(base+rva::kVisiblePvidMember,member) && member>=pv_selector::kVisiblePvidBias && member<=pv_selector::kVisiblePvidMemberMax) {
-        if(!ReadAt(menuObject+(intptr_t)member-pv_selector::kVisiblePvidBias,s.visiblePvid) || s.visiblePvid<=0 || s.visiblePvid>=10000000) s.visiblePvid=-1;
+    if(IsFutureToneUi()) {
+        // FT UI 下绝不读取 kPvSelectorSwitch（ps4.dll 伪造空缓冲区），改读 PVselPS4Ctrl 捕获的真实实例。
+        const uintptr_t ps4Object=ActivePvSelPs4();
+        s.visiblePvid=-1;s.visibleDifficulty=-1;s.mode=-1;
+        if(ps4Object && !IsPs4SurvivalMode(base)) {
+            int pvId=-1,diff=-1,edition=-1,menuState=-1;
+            if(ReadAt(ps4Object+pv_sel_ps4::kPvId,pvId)) {
+                if(pvId==-2) {
+                    uintptr_t data2=0,entry=0;int randId=-1;
+                    if(ReadAt(ps4Object+pv_sel_ps4::kRandomPv,data2) && data2
+                        && ReadAt(data2,entry) && entry && ReadAt(entry,randId) && randId>0 && randId<10000000) pvId=randId;
+                }
+                if(pvId>0 && pvId<10000000) s.visiblePvid=pvId;
+            }
+            if(ReadAt(ps4Object+pv_sel_ps4::kDifficulty,diff) && ReadAt(ps4Object+pv_sel_ps4::kEdition,edition)
+                && diff>=0 && diff<=PvDifficulty::Extreme && edition>=0 && edition<=PvEdition::Extra) {
+                s.visibleDifficulty=edition?kRequestExtraExtreme:diff;
+                s.mode=0;
+            }
+            const int foundIdx=s.visiblePvid>0?FindNativeIndex(ps4Object,s.visiblePvid,pv_sel_ps4::kSelPvData):-1;
+            s.playlistSong=IsPs4PlaylistMode(base) && s.visiblePvid>0
+                && ReadAt(ps4Object+pv_sel_ps4::kState,menuState) && menuState==pv_sel_ps4::kStateIdle && foundIdx>=0;
+            int nativeTarget=-1;
+            s.playlistHighlightMatched=s.playlistSong && ReadAt(ps4Object+pv_sel_ps4::kSelTargetIndex,nativeTarget) && nativeTarget==foundIdx;
+        }
+    } else {
+        if(!selectorObject && selectorGetter) selectorObject=ReadSelectorObject(selectorGetter);
+        int actualDiff=-1,actualExtra=-1;uint64_t mode=0;
+        if(selectorObject && ReadAt(selectorObject,s.visibleDifficulty) && ReadAt(selectorObject+4,actualExtra)
+            && ReadAt(selectorObject+0x18,mode)) {
+            actualDiff=s.visibleDifficulty;s.visibleDifficulty=actualExtra?kRequestExtraExtreme:actualDiff;s.mode=(int)mode;
+            if(actualDiff<0 || actualDiff>PvDifficulty::Extreme || actualExtra<0 || actualExtra>PvEdition::Extra) s.visibleDifficulty=-1;
+        } else { s.visiblePvid=-1;s.visibleDifficulty=-1;s.mode=-1; }
+        // 01:26:58 高亮爱言叶读到 48，01:29:24 切困难后仍为 48；演奏对象 PVID 在选曲中是 -1，不能复用。
+        uintptr_t menuObject=0;int member=0;
+        if(ReadAt(base+rva::kPvSelectorSwitch,menuObject) && menuObject && ReadAt(base+rva::kVisiblePvidMember,member) && member>=pv_selector::kVisiblePvidBias && member<=pv_selector::kVisiblePvidMemberMax) {
+            if(!ReadAt(menuObject+(intptr_t)member-pv_selector::kVisiblePvidBias,s.visiblePvid) || s.visiblePvid<=0 || s.visiblePvid>=10000000) s.visiblePvid=-1;
+        }
+        int menuState=-1,taskPvid=-1;
+        s.playlistSong=s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game && s.subProc==ModeProc::Ctrl && menuObject && s.visiblePvid>0
+            && ReadAt(menuObject+pv_selector::kState,menuState) && menuState==pv_selector::kStateIdle && ReadAt(menuObject+pv_selector::kPvId,taskPvid)
+            && taskPvid==s.visiblePvid && FindNativeIndex(menuObject,taskPvid)>=0;
+        int nativeTarget=-1;
+        s.playlistHighlightMatched=s.playlistSong && ReadAt(menuObject+pv_selector::kSelTargetIndex,nativeTarget)
+            && nativeTarget==FindNativeIndex(menuObject,taskPvid);
     }
-    int menuState=-1,taskPvid=-1;
-    s.playlistSong=s.subCurrent==ModeSub::PlaylistSel && s.subNext==ModeSub::Game && s.subProc==ModeProc::Ctrl && menuObject && s.visiblePvid>0
-        && ReadAt(menuObject+pv_selector::kState,menuState) && menuState==pv_selector::kStateIdle && ReadAt(menuObject+pv_selector::kPvId,taskPvid)
-        && taskPvid==s.visiblePvid && FindNativeIndex(menuObject,taskPvid)>=0;
-    int nativeTarget=-1;
-    s.playlistHighlightMatched=s.playlistSong && ReadAt(menuObject+pv_selector::kSelTargetIndex,nativeTarget)
-        && nativeTarget==FindNativeIndex(menuObject,taskPvid);
     s.supported=ok && s.subCurrent>=0 && s.subCurrent<=64 && s.subNext>=0 && s.subNext<=64 && s.style>=0 && s.style<=2;
     auto now=GetTickCount64();
     bool unchanged=s.subCurrent==previous.subCurrent && s.subNext==previous.subNext && s.subProc==previous.subProc
@@ -200,12 +249,14 @@ Snapshot GameMemory::Read() {
 }
 // 按已验证菜单协议请求离开当前子状态；参数 next 为 ModeSub::PvSel 或 ModeSub::PlaylistSel。
 bool GameMemory::Transition(int next) {
+    if(IsFutureToneUi()) { diagnostic="PS4 FT UI 仅使用原位直接定位，不触发 NSW 外层切菜单回退。"; return false; }
     if(!supported || (next!=ModeSub::PvSel && next!=ModeSub::PlaylistSel)) return false;
     auto snapshot=Read(); if(!snapshot.supported || (snapshot.subCurrent!=ModeSub::PvSel && snapshot.subCurrent!=ModeSub::PlaylistSel)) return false;
     return WriteAt(base+mode_info::kSubNext,next) && WriteAt(base+mode_info::kSubProc,ModeProc::Dest);
 }
 // 按协议写入难度、PVID、风格和全曲筛选；参数 request 为已验证动作。
 bool GameMemory::Select(const Request& request) {
+    // FT UI 与 NSW 共享 kLastSelect* 全局槽位，允许同步写入。
     if(!supported || (request.style!=0 && !ResolveNcStyleApi())) return false;
     auto s=Read(); if(!s.supported || (s.subCurrent!=ModeSub::PvSel && s.subCurrent!=ModeSub::PlaylistSel)) return false;
     return WriteAt(base+rva::kLastSelectDifficulty+dataOffset,request.difficulty) && WriteAt(base+rva::kLastSelectPvId+dataOffset,request.pvid)
@@ -215,6 +266,29 @@ bool GameMemory::Select(const Request& request) {
 bool GameMemory::SupportsDirect() const { return true; }
 // 跨风格切换前先切到目标难度并重建列表，让 New Classics 刷新该难度的可用风格选项；参数 request 为目标。
 bool GameMemory::PrepareStyleSwitch(const Request& request) {
+    if(IsFutureToneUi()) {
+        if(!supported || !buttonTappedReady || !ResolveNcStyleApi() || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
+        auto snapshot=Read();uintptr_t object=ActivePvSelPs4();int s68=-1,internalState=-1,mode=-1,diff=-1,edition=-1,pvid=-1;
+        if(!snapshot.supported || snapshot.playlistSong || IsPs4SurvivalMode(base) || IsPs4PlaylistMode(base) || !object
+            || !ReadAt(object+pv_sel_ps4::kConfirmState,s68) || s68==pv_sel_ps4::kConfirmSetup || s68==pv_sel_ps4::kConfirmWindow
+            || !ReadAt(object+pv_sel_ps4::kState,internalState) || internalState!=pv_sel_ps4::kStateIdle
+            || !ReadAt(object+pv_sel_ps4::kSortMode,mode) || mode<0 || mode>3
+            || !ReadAt(object+pv_sel_ps4::kDifficulty,diff) || diff<0 || diff>PvDifficulty::Extreme
+            || !ReadAt(object+pv_sel_ps4::kEdition,edition) || edition<0 || edition>PvEdition::Extra
+            || !ReadAt(object+pv_sel_ps4::kPvId,pvid) || (pvid!=snapshot.visiblePvid && pvid!=-2)) return false;
+        const uintptr_t createFn=base+rva::kPvSelPs4CreateSortedPvList;
+        if(!IsExecutable(createFn)) return false;
+        const int targetDiff=request.difficulty==kRequestExtraExtreme?PvDifficulty::Extreme:request.difficulty;
+        const int targetEdition=request.difficulty==kRequestExtraExtreme?PvEdition::Extra:PvEdition::Original;
+        const int all=pv_sel_ps4::kAllSongsSortIndex[mode];
+        const uintptr_t currentVector=object+pv_sel_ps4::kSortedPvLists+(8*mode+2*targetDiff+targetEdition)*pv_sel_ps4::kSortedPvListStride;
+        uintptr_t begin=0,end=0;
+        if(!ReadAt(currentVector,begin) || !ReadAt(currentVector+8,end) || end<begin || (end-begin)%pv_sel_ps4::kPvDataSize || (end-begin)/pv_sel_ps4::kPvDataSize>100000) return false;
+        if(!WriteAt(object+pv_sel_ps4::kDifficulty,targetDiff) || !WriteAt(object+pv_sel_ps4::kEdition,targetEdition)
+            || !WriteAt(object+pv_sel_ps4::kCurPvList,currentVector) || !WriteAt(object+pv_sel_ps4::kSortIndices+mode*4,all)
+            || !WriteAt(object+pv_sel_ps4::kCurSortIndex,object+pv_sel_ps4::kSortIndices+mode*4) || !WriteAt(object+pv_sel_ps4::kSortChangeDir,1)) return false;
+        return CreateNativePs4List(createFn,object);
+    }
     if(!supported || !buttonTappedReady || !ResolveNcStyleApi() || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
     auto snapshot=Read();uintptr_t object=0;int internalState=-1,mode=-1,diff=-1,edition=-1,pvid=-1;
     if(!snapshot.supported || snapshot.playlistSong || snapshot.subCurrent!=ModeSub::PvSel || snapshot.subNext!=ModeSub::PlaylistSel || snapshot.subProc!=ModeProc::Ctrl
@@ -248,6 +322,57 @@ void GameMemory::ClearStyleToggle() {
 }
 // 按 Switch QuickJump 的调用语义配合 PC New Classics 的真实入口，原位重建与高亮；参数 request 为目标。
 bool GameMemory::DirectSelect(const Request& request) {
+    if(IsFutureToneUi()) {
+        if(!supported || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
+        auto snapshot=Read();uintptr_t object=ActivePvSelPs4();int s68=-1,internalState=-1,mode=-1,diff=-1,edition=-1,pvid=-1;
+        const uintptr_t functions[]={base+rva::kPvSelPs4CreateSortedPvList,base+rva::kPvSelPs4ChangeSortFilter,base+rva::kPvListSetSelectedIndex,base+rva::kPvSelPs4InitCommonMenu};
+        for(auto function:functions) { if(!IsExecutable(function)) return false; }
+        if(snapshot.playlistSong) {
+            if(!snapshot.stable || !object) return false;
+            int index=FindNativeIndex(object,request.pvid,pv_sel_ps4::kSelPvData);
+            if(index<0) {
+                int sort=-1;if(!ReadAt(object+pv_sel_ps4::kSortMode,sort) || sort!=0) return false;
+                const uintptr_t folder=object+pv_sel_ps4::kSortIndices;
+                if(!WriteAt(folder,pv_sel_ps4::kAllSongsSortIndex[0]) || !WriteAt(object+pv_sel_ps4::kCurSortIndex,folder) || !WriteAt(object+pv_sel_ps4::kSortChangeDir,1)
+                    || !RefreshNativeList(functions[1],object)) return false;
+                index=FindNativeIndex(object,request.pvid,pv_sel_ps4::kSelPvData);
+            }
+            if(index<0 || !WriteAt(object+pv_sel_ps4::kPvId,request.pvid)) return false;
+            if(!RefreshNativeList(functions[1],object)) return false;
+            index=FindNativeIndex(object,request.pvid,pv_sel_ps4::kSelPvData);
+            return index>=0 && HighlightNativeList(functions[2],object+pv_sel_ps4::kSelPvList,index)
+                && InitCommonMenuList(functions[3],object+pv_sel_ps4::kCommonMenu,object+pv_sel_ps4::kSelPvList);
+        }
+        if(!snapshot.supported || IsPs4SurvivalMode(base) || IsPs4PlaylistMode(base) || !object
+            || !ReadAt(object+pv_sel_ps4::kConfirmState,s68) || s68==pv_sel_ps4::kConfirmSetup || s68==pv_sel_ps4::kConfirmWindow
+            || !ReadAt(object+pv_sel_ps4::kState,internalState) || internalState!=pv_sel_ps4::kStateIdle
+            || !ReadAt(object+pv_sel_ps4::kSortMode,mode) || mode<0 || mode>3
+            || !ReadAt(object+pv_sel_ps4::kDifficulty,diff) || diff<0 || diff>PvDifficulty::Extreme
+            || !ReadAt(object+pv_sel_ps4::kEdition,edition) || edition<0 || edition>PvEdition::Extra
+            || !ReadAt(object+pv_sel_ps4::kPvId,pvid) || (pvid!=snapshot.visiblePvid && pvid!=-2)) { diagnostic="PS4 FT UI 原生选曲对象未通过一致性检查。";return false; }
+        if(request.style!=0 && (!ResolveNcStyleApi() || snapshot.style!=request.style)) { diagnostic="当前游戏风格尚未切换到目标风格或未检测到 New Classics。";return false; }
+        if(request.style==0 && ResolveNcStyleApi() && snapshot.style!=0) { diagnostic="当前游戏风格尚未切回街机风格。";return false; }
+        const int targetDiff=request.difficulty==kRequestExtraExtreme?PvDifficulty::Extreme:request.difficulty;
+        const int targetEdition=request.difficulty==kRequestExtraExtreme?PvEdition::Extra:PvEdition::Original;
+        const int all=pv_sel_ps4::kAllSongsSortIndex[mode];
+        const uintptr_t currentVector=object+pv_sel_ps4::kSortedPvLists+(8*mode+2*targetDiff+targetEdition)*pv_sel_ps4::kSortedPvListStride;
+        uintptr_t begin=0,end=0;
+        if(!ReadAt(currentVector,begin) || !ReadAt(currentVector+8,end) || end<begin || (end-begin)%pv_sel_ps4::kPvDataSize || (end-begin)/pv_sel_ps4::kPvDataSize>100000) return false;
+        if(!WriteAt(object+pv_sel_ps4::kDifficulty,targetDiff) || !WriteAt(object+pv_sel_ps4::kEdition,targetEdition)
+            || !WriteAt(object+pv_sel_ps4::kCurPvList,currentVector) || !WriteAt(object+pv_sel_ps4::kSortIndices+mode*4,all)
+            || !WriteAt(object+pv_sel_ps4::kCurSortIndex,object+pv_sel_ps4::kSortIndices+mode*4) || !WriteAt(object+pv_sel_ps4::kSortChangeDir,1)) return false;
+        if(!CreateNativePs4List(functions[0],object)) { diagnostic="PS4 FT UI 原生歌曲列表重建失败。";return false; }
+        int index=FindNativeIndex(object,request.pvid,pv_sel_ps4::kSelPvData);
+        if(index<0) { diagnostic="目标歌曲不在该风格与难度的实际生效列表中。";return false; }
+        if(!WriteAt(object+pv_sel_ps4::kPvId,request.pvid) || !WriteAt(base+rva::kLastSelectDifficulty+dataOffset,request.difficulty)
+            || !WriteAt(base+rva::kLastSelectPvId+dataOffset,request.pvid) || !WriteAt(base+rva::kLastSelectSortMode+dataOffset,mode)
+            || !WriteAt(base+rva::kLastSelectSortIndex+dataOffset,all)) return false;
+        if(!RefreshNativeList(functions[1],object)) return false;
+        index=FindNativeIndex(object,request.pvid,pv_sel_ps4::kSelPvData);
+        if(index<0 || !HighlightNativeList(functions[2],object+pv_sel_ps4::kSelPvList,index)
+            || !InitCommonMenuList(functions[3],object+pv_sel_ps4::kCommonMenu,object+pv_sel_ps4::kSelPvList)) return false;
+        diagnostic="已调用 PS4 FT UI 原生列表重建、筛选刷新与高亮入口，没有请求切换顶层菜单。";return true;
+    }
     if(!supported || request.pvid<=0 || request.difficulty<0 || request.difficulty>kRequestExtraExtreme || request.style<0 || request.style>2) return false;
     auto snapshot=Read();uintptr_t object=0;int internalState=-1,mode=-1,diff=-1,edition=-1,pvid=-1;
     // 播放列表选曲不改变难度、风格和播放列表条目，只在当前生效向量中定位。

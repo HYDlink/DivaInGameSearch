@@ -1,5 +1,7 @@
 #include "core.h"
 #include "selector.h"
+#include "song_metadata.h"
+#include "ui_state.h"
 #include <Windows.h>
 #include <fstream>
 #include <iostream>
@@ -59,24 +61,36 @@ static void TestSearch() {
     q={};q.favoritesOnly=true;q.difficulty=3; Check(Search(c,q,{637}).size()==1,"组合过滤失败");
     q.difficulty=4; Check(Search(c,q,{637}).empty(),"缺失难度过滤失败");
     q={}; q.style=1; Check(Search(c,q,{}).empty(),"未生效风格过滤失败");
-    q={}; q.sort=1; auto results=Search(c,q,{}); Check(c.songs[results.front().index].id==1,"全局编号排序失败");
-    q.sort=3; results=Search(c,q,{}); Check(c.songs[results.front().index].id==637,"等级全局排序失败");
-    q.sort=4; results=Search(c,q,{}); Check(c.songs[results.front().index].id==1,"等级升序排序失败");
+    q={}; q.sortColumn=SongSortColumn::Pvid; q.sortDirection=SortDirection::Ascending; auto results=Search(c,q,{}); Check(c.songs[results.front().index].id==1,"全局编号升序排序失败");
+    q.sortDirection=SortDirection::Descending; results=Search(c,q,{}); Check(c.songs[results.front().index].id==637,"全局编号降序排序失败");
+    q.sortColumn=SongSortColumn::Extreme; q.sortDirection=SortDirection::Descending; results=Search(c,q,{}); Check(c.songs[results.front().index].id==637,"等级全局降序排序失败");
+    q.sortDirection=SortDirection::Ascending; results=Search(c,q,{}); Check(c.songs[results.front().index].id==1,"等级升序排序失败");
     {
         Catalog levels;
         for(int id:{1,2,3}) {
             Song song; song.id=id; song.name="曲"+std::to_string(id); song.sources={"曲包"};
             song.charts[0][0].available=true;
             if(id!=1) song.charts[0][3]={id==2?9.0f:6.0f,"x.dsc","曲包",true};
+            if(id==2) { song.metadata.releaseDate=20150101; song.metadata.bpm[3]=ParseBpmValue("133~267"); }
+            if(id==3) { song.metadata.releaseDate=20100108; song.metadata.bpm[3]=ParseBpmValue("180"); }
             PrepareSong(song); levels.songs.push_back(std::move(song));
         }
-        q={}; q.sort=4; auto ordered=Search(levels,q,{});
+        q={}; q.sortColumn=SongSortColumn::Extreme; q.sortDirection=SortDirection::Ascending; auto ordered=Search(levels,q,{});
         Check(levels.songs[ordered[0].index].id==3 && levels.songs[ordered[1].index].id==2 && levels.songs[ordered[2].index].id==1,"等级升序未把缺失难度排在最后");
-        q.sort=3; ordered=Search(levels,q,{});
+        q.sortDirection=SortDirection::Descending; ordered=Search(levels,q,{});
         Check(levels.songs[ordered[0].index].id==2 && levels.songs[ordered[1].index].id==3 && levels.songs[ordered[2].index].id==1,"等级降序未把缺失难度排在最后");
+        q.sortColumn=SongSortColumn::ReleaseDate; q.sortDirection=SortDirection::Ascending; ordered=Search(levels,q,{});
+        Check(levels.songs[ordered[0].index].id==3 && levels.songs[ordered[1].index].id==2 && levels.songs[ordered[2].index].id==1,"发布日期升序未把缺失日期排在最后");
+        q.sortDirection=SortDirection::Descending; ordered=Search(levels,q,{});
+        Check(levels.songs[ordered[0].index].id==2 && levels.songs[ordered[1].index].id==3 && levels.songs[ordered[2].index].id==1,"发布日期降序未把缺失日期排在最后");
+        q.sortColumn=SongSortColumn::Bpm; q.sortDirection=SortDirection::Ascending; ordered=Search(levels,q,{});
+        Check(levels.songs[ordered[0].index].id==3 && levels.songs[ordered[1].index].id==2 && levels.songs[ordered[2].index].id==1,"BPM 升序未按上限排序或未把缺失排最后");
+        q.sortDirection=SortDirection::Descending; ordered=Search(levels,q,{});
+        Check(levels.songs[ordered[0].index].id==2 && levels.songs[ordered[1].index].id==3 && levels.songs[ordered[2].index].id==1,"BPM 降序未按上限排序或未把缺失排最后");
     }
     CountPackSongs(c);
     Check(c.packSongCounts[0]["曲包甲"]==1 && c.packSongCounts[0]["曲包乙"]==2 && c.packSongCounts[1].empty(),"来源歌曲数未按风格统计");
+    Check(c.styleSongCounts[0]==3 && c.styleSongCounts[1]==0 && c.styleSongCounts[2]==0,"风格可用歌曲数统计错误");
     q={};
     q.text="不存在的歌曲"; Check(Search(c,q,{}).empty(),"无结果处理失败");
     Catalog names;
@@ -84,7 +98,7 @@ static void TestSearch() {
         Song song; song.id=id; song.name=id==2?"Ｂ":id==3?"a":"Ａ";
         song.charts[0][3].available=true; PrepareSong(song); names.songs.push_back(std::move(song));
     }
-    q={}; q.sort=2; results=Search(names,q,{});
+    q={}; q.sortColumn=SongSortColumn::Name; q.sortDirection=SortDirection::Ascending; results=Search(names,q,{});
     Check(names.songs[results[0].index].id==1 && names.songs[results[1].index].id==3 && names.songs[results[2].index].id==2,"名称排序未统一全角与大小写或稳定编号");
     q.text="a"; results=Search(names,q,{});
     Check(results.size()==2 && results[0].score==900 && results[1].score==900,"缓存名称精确匹配改变相关度");
@@ -148,6 +162,26 @@ static void TestCatalog(const diva::fs::path& root) {
     Check(readAll(aliasUser)==customAliases,"二次加载意外覆盖了用户曲目别名表");
     Check(withAliases.songs[0].name=="实际名称","曲目别名不应替换歌曲主标题");
     Check(withAliases.songs[0].aliases.find("自定义别名|别名二")!=std::string::npos,"用户曲目别名未生效");
+    // 验证曲目元信息（发布日期与 BPM）：三语日期格式、区间解析、内置加载与用户字段级覆盖。
+    Check(ParseReleaseDate("2010-01-08")==20100108 && ParseReleaseDate("invalid")==0,"发布日期解析失败");
+    Check(FormatReleaseDate(20100108,"zh-CN")=="2010-01-08" && FormatReleaseDate(20100108,"ja")=="2010/01/08" && FormatReleaseDate(20100108,"en")=="01/08/2010","三语数字日期格式化失败");
+    const auto rangeBpm=ParseBpmValue("133~267");
+    Check(rangeBpm.available && rangeBpm.minBpm==133.0f && rangeBpm.maxBpm==267.0f && !ParseBpmValue("废弃谱面").available,"BPM 区间或废弃谱面解析失败");
+    Write(h/L"data/song_metadata.toml","[song.1]\nrelease_date = \"2010-01-08\"\nexex_release_date = \"2014-07-17\"\nbpm = \"175\"\n");
+    const auto metaUser=h/L"song_metadata.toml";
+    auto withBuiltinMeta=LoadCatalog(h,g);
+    Check(fs::exists(metaUser),"首次加载未生成用户元信息覆盖模板 song_metadata.toml");
+    Check(withBuiltinMeta.songs[0].metadata.releaseDate==20100108 && withBuiltinMeta.songs[0].metadata.exexReleaseDate==20140717 && ResolveSongBpm(withBuiltinMeta.songs[0],-1).text=="175","内置曲目元信息未生效");
+    const std::string userMeta="[song.1]\nbpm_extreme = \"133~267\"\nnote = \"测试变速\"\n";
+    Write(metaUser,userMeta);
+    auto withUserMeta=LoadCatalog(h,g);
+    Check(readAll(metaUser)==userMeta,"二次加载意外覆盖了用户 song_metadata.toml");
+    Check(withUserMeta.songs[0].metadata.releaseDate==20100108 && ResolveSongBpm(withUserMeta.songs[0],3).text=="133~267" && withUserMeta.songs[0].metadata.bpmVaries && withUserMeta.songs[0].metadata.note=="测试变速","用户元信息字段级覆盖未生效");
+    // 验证 ui_state.ini 读写与非法值回退。
+    UiState st; st.songSortColumn=SongSortColumn::Bpm; st.songSortDirection=SortDirection::Descending; st.songFilterPack="高优先级"; st.songFilterDifficulty=3;
+    Check(SaveUiState(h/L"ui_state.ini",st),"保存 ui_state.ini 失败");
+    const auto loadedSt=LoadUiState(h/L"ui_state.ini");
+    Check(loadedSt.songSortColumn==SongSortColumn::Bpm && loadedSt.songSortDirection==SortDirection::Descending && loadedSt.songFilterPack=="高优先级" && loadedSt.songFilterDifficulty==3,"读取 ui_state.ini 不一致");
     Check(!Search(withAliases,Query{"自定义别名"},{}).empty() && !Search(withAliases,Query{"别名二"},{}).empty(),"用户曲目多别名检索失败");
     Write(g/L"mods/高/子目录/rom/mod_pv_db.txt","pv_001.song_name=重建名称\npv_001.difficulty.extreme.length=0\npv_999.song_name=新增曲目\npv_999.difficulty.normal.length=1\npv_999.difficulty.normal.0.level=PV_LV_05_0\npv_999.difficulty.normal.0.script_file_name=rom/script/pv_001_hard.dsc\n");
     auto changed=LoadCatalog(h,g);

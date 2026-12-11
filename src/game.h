@@ -27,6 +27,8 @@ public:
     void ClearStyleToggle() override;
     // 返回已通过 PE 构建核查的动态主程序基址，定位器不得使用固定加载地址。
     uintptr_t ExecutableBase() const;
+    // 动态判定当前进程是否启用了 PS4 Future Tone UI（base + 0x14AB9E3）。
+    bool IsFutureToneUi() const;
     // 只读核对真实选曲对象与页面状态，用于快捷键默认领域，不触发菜单切换。
     bool IsSongSearchPage();
     bool supported=false;

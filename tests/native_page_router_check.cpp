@@ -438,6 +438,105 @@ int main() {
         PublishCustomizationModelCharacters(nullptr);cachedAt=0;
         const auto fallbackSinger=ReadCustomizationSingerContext();
         Check(fallbackSinger && fallbackSinger->character==CustomizationCharacter::Luka,"模型映射缺失时未退回 PV 演出角色");
+        // PS4 Future Tone UI 全量隔离回归：主菜单(CsMenu 32/33)、PVselPS4 严格双帧空闲(6,6)、随机行(-2)守卫、全方向跨页路由与播放列表拦截。
+        {
+            Check(VirtualAlloc(reinterpret_cast<void*>(f.base+0x14AB000),0x1000,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"无法提交 FT 模式标志页");
+            Put(f.base+diva::native::rva::kFutureToneMode,uint8_t(1));
+            route={};songRoute={};previewContinuation={};nativeLog.clear();
+            f.Home();f.Song();
+            activePvSelPs4.store(0,std::memory_order_release);
+            lastPvSelPs4Tick.store(0,std::memory_order_release);
+            Check(ReadNativePage(f.base).page==NativePage::Unknown,"FT UI 下误把 kPvSelectorSwitch 假缓冲区当作选曲页");
+            auto setFtHome=[&]() {
+                f.Home();
+                Put(f.base+diva::native::rva::kModeInfo,int32_t(diva::native::Mode::CsMenu));
+                Put(f.base+diva::native::rva::kModeInfo+0x1C,int32_t(diva::native::ModeSub::CsMenu));
+                Put(f.base+diva::native::rva::kModeInfo+0x20,int32_t(diva::native::ModeSub::CsCommerce));
+                Put(f.base+diva::native::rva::kCustomizeTask+0x78,uintptr_t(0));
+                activePvSelPs4.store(0,std::memory_order_release);
+                lastPvSelPs4Tick.store(0,std::memory_order_release);
+            };
+            setFtHome();
+            const auto ftHome=ReadNativePage(f.base);
+            Check(ftHome.page==NativePage::Home && ftHome.idle,"FT UI 主菜单(CsMenu 32/33)识别失败");
+            Check(SupportedSource(ftHome,NativePage::Module),"FT UI 主菜单未开放跨页进入自定义");
+            auto ftHomeModReq=request;ftHomeModReq.serial=++itemSerial;ftHomeModReq.action=CustomizationAction::Locate;ftHomeModReq.uiGeneration=7;
+            ftHomeModReq.origin=CustomizationOrigin::CardDoubleClick;ftHomeModReq.firstClickKey=ftHomeModReq.key;ftHomeModReq.firstClickDomain=CustomizationDomain::Models;ftHomeModReq.firstClickRevision=ftHomeModReq.queryRevision;
+            Check(SubmitCustomizationRequest(ftHomeModReq,message) && route.phase==RoutePhase::Boundary,"FT UI 主菜单双击模型未排队");
+            OnBoundary(0,0);
+            Check(Calls(nativeLog,{"outer:7"}) && route.phase==RoutePhase::ParentArrival,"FT UI 主菜单未调用 outerRequest(Mode::Customize)");
+            CancelNativePageRouter();OnBoundary(0,0);route={};nativeLog.clear();
+            std::vector<unsigned char> ps4Buf(0x37410,0);
+            const uintptr_t ps4Ptr=reinterpret_cast<uintptr_t>(ps4Buf.data());
+            auto setFtSong=[&](int32_t pvid,int32_t s68=6,int32_t s6c=6) {
+                f.Song();
+                Put(f.base+diva::native::rva::kCustomizeTask+0x78,uintptr_t(0));
+                Put(ps4Ptr+diva::native::pv_sel_ps4::kConfirmState,s68);
+                Put(ps4Ptr+diva::native::pv_sel_ps4::kState,s6c);
+                Put(ps4Ptr+diva::native::pv_sel_ps4::kPvId,pvid);
+                activePvSelPs4.store(ps4Ptr,std::memory_order_release);
+                lastPvSelPs4Tick.store(GetTickCount64(),std::memory_order_release);
+            };
+            for(int32_t nonIdleS68:{0,3,4,7,8,9}) {
+                setFtSong(48,nonIdleS68,6);
+                Check(ReadNativePage(f.base).page==NativePage::Unknown,"FT UI 过渡帧或确认弹窗(s68!=6)误判为空闲选曲页");
+            }
+            setFtSong(48,6,6);
+            const auto ftSong=ReadNativePage(f.base);
+            Check(ftSong.page==NativePage::Song && ftSong.idle && ftSong.pvid==48,"FT UI 选曲页识别失败");
+            Check(SupportedSource(ftSong,NativePage::Module),"FT UI 选曲页正常曲目未开放跨页进入自定义");
+            int32_t randPvId=730;
+            uintptr_t randEntryPtr=reinterpret_cast<uintptr_t>(&randPvId);
+            uintptr_t randData2Ptr=reinterpret_cast<uintptr_t>(&randEntryPtr);
+            Put(ps4Ptr+diva::native::pv_sel_ps4::kRandomPv,randData2Ptr);
+            setFtSong(-2,6,6);
+            const auto ftRandSong=ReadNativePage(f.base);
+            Check(ftRandSong.page==NativePage::Song && ftRandSong.pvid==730,"FT UI 随机行未解析实际曲目");
+            Check(!SupportedSource(ftRandSong,NativePage::Module),"FT UI 随机行(-2)未被拦截进入自定义");
+            setFtSong(48,6,6);
+            auto ftSongModReq=ftHomeModReq;ftSongModReq.serial=++itemSerial;
+            Check(SubmitCustomizationRequest(ftSongModReq,message) && route.phase==RoutePhase::Boundary,"FT UI 选曲双击模型未排队");
+            OnBoundary(1,ps4Ptr);
+            Check(Calls(nativeLog,{"song:48"}) && route.phase==RoutePhase::ParentArrival,"FT UI 选曲未触发 songCustomize(48)");
+            CancelNativePageRouter();OnBoundary(1,ps4Ptr);route={};nativeLog.clear();
+            TickSongNavigation(GetTickCount64(),1,1);
+            { Request ftDirectReq;ftDirectReq.pvid=48;ftDirectReq.difficulty=2;ftDirectReq.style=0;ftDirectReq.serial=998;ftDirectReq.catalogGeneration=1;ftDirectReq.queryRevision=1;ftDirectReq.origin=SongOrigin::DifficultyButton;
+              std::string ftDirectMsg;
+              Check(SubmitSongNavigation(ftDirectReq,true,ftDirectMsg),"FT UI 选曲页内直接定位被误拦");
+              CancelSongNavigation();songRoute={}; }
+            nativeLog.clear();f.Customize(2);Put(f.scene+0x310,panel);Put(f.scene+0x25,uint8_t(0));Put(f.controller+8,int32_t(48));
+            const auto ftModFromSong=ReadNativePage(f.base);
+            Check(ftModFromSong.page==NativePage::Module && ftModFromSong.idle,"FT UI 选曲来源自定义模型页识别失败");
+            Check(SupportedSource(ftModFromSong,NativePage::Hair),"FT UI 自定义页内切换被误拦");
+            { Request ftBackReq;ftBackReq.pvid=730;ftBackReq.difficulty=2;ftBackReq.style=0;ftBackReq.serial=999;ftBackReq.catalogGeneration=1;ftBackReq.queryRevision=1;ftBackReq.origin=SongOrigin::DifficultyButton;
+              std::string ftMsg;
+              Check(SubmitSongNavigation(ftBackReq,true,ftMsg) && songRoute.phase==SongPhase::Boundary,"FT UI 选曲来源自定义到选曲跨页未受理");
+              OnBoundary(2,f.state);Check(Calls(nativeLog,{"scene:1","panel"}) && songRoute.phase==SongPhase::ParentArrival,"FT UI 自定义未退回父页");
+              f.Customize(1);Put(f.controller+8,int32_t(48));Put(f.controller+0x28,int32_t(0));Put(f.scene+0x19,uint8_t(0));
+              OnBoundary(2,f.state);Check(songRoute.phase==SongPhase::FinishBoundary,"FT UI 父页到达未进退出边界");
+              OnBoundary(2,f.state);Check(Calls(nativeLog,{"scene:1","panel","scene:8"}) && songRoute.phase==SongPhase::OuterArrival,"FT UI 父页未请求 Finish(8)");
+              setFtSong(48,3,6);OnBoundary(0,0);Check(songRoute.phase==SongPhase::OuterArrival,"FT UI 选曲回归过渡帧(3,6)被提前判定到达");
+              setFtSong(48,6,6);OnBoundary(0,0);Check(songRoute.phase==SongPhase::SongArrival,"FT UI 选曲回归空闲(6,6)未进入 SongArrival");
+              OnBoundary(0,0);OnBoundary(0,0);Check(songRoute.phase==SongPhase::Ready,"FT UI 选曲连续双空闲帧未就绪");
+              songRoute={}; }
+            nativeLog.clear();f.HomeCustomize(2);Put(f.scene+0x310,panel);Put(f.scene+0x25,uint8_t(0));
+            { Request ftHomeBackReq;ftHomeBackReq.pvid=730;ftHomeBackReq.difficulty=2;ftHomeBackReq.style=0;ftHomeBackReq.serial=1000;ftHomeBackReq.catalogGeneration=1;ftHomeBackReq.queryRevision=1;ftHomeBackReq.origin=SongOrigin::DifficultyButton;
+              std::string ftMsg;
+              Check(SubmitSongNavigation(ftHomeBackReq,true,ftMsg) && songRoute.phase==SongPhase::Boundary,"FT UI 主菜单来源自定义到选曲跨页未受理");
+              OnBoundary(2,f.state);f.HomeCustomize(1);Put(f.controller+0x28,int32_t(0));Put(f.scene+0x19,uint8_t(0));
+              OnBoundary(2,f.state);OnBoundary(2,f.state);Check(songRoute.phase==SongPhase::OuterArrival,"FT UI 主菜单自定义父页退出失败");
+              setFtHome();OnBoundary(0,0);Check(songRoute.phase==SongPhase::HomeBoundary,"FT UI 退回主菜单(CsMenu 32/33)未进 HomeBoundary");
+              OnBoundary(0,0);Check(Calls(nativeLog,{"scene:1","panel","scene:8","outer:2"}) && songRoute.phase==SongPhase::SongArrival,"FT UI 主菜单未请求进入选曲(Mode::Game)");
+              setFtSong(48,6,6);OnBoundary(0,0);OnBoundary(0,0);Check(songRoute.phase==SongPhase::Ready,"FT UI 主菜单进选曲后未就绪");
+              songRoute={}; }
+            f.Customize(2);Put(f.base+diva::native::rva::kModeInfo+0x1C,int32_t(diva::native::ModeSub::PlaylistSel));Put(f.base+diva::native::rva::kModeInfo+0x20,int32_t(diva::native::ModeSub::Game));
+            { Request ftPlReq;ftPlReq.pvid=48;ftPlReq.difficulty=2;ftPlReq.style=0;ftPlReq.serial=1001;ftPlReq.catalogGeneration=1;ftPlReq.queryRevision=1;ftPlReq.origin=SongOrigin::DifficultyButton;
+              std::string ftPlMsg;
+              Check(!SubmitSongNavigation(ftPlReq,true,ftPlMsg),"FT UI 播放列表来源自定义到普通选曲未被拦截"); }
+            activePvSelPs4.store(0,std::memory_order_release);
+            lastPvSelPs4Tick.store(0,std::memory_order_release);
+            Put(f.base+diva::native::rva::kFutureToneMode,uint8_t(0));
+        }
         ConfigureCustomizationSingerResolver(nullptr);route={};nativeLog.clear();
         std::cout<<"原生路由隔离回归通过：页面树、来源、取消、超时、预览后定位／换装／预览、歌曲双击接续、发型／道具泛化路由及按实际模型解析歌者；未访问游戏。\n";return 0;
     } catch(const std::exception& error) {std::cerr<<"原生路由验证失败："<<error.what()<<"\n";return 1;}

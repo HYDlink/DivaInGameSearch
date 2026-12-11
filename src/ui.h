@@ -24,9 +24,10 @@ struct View {
     std::shared_ptr<PerformanceTrace> performance=std::make_shared<PerformanceTrace>();
     // 报告仅在显式导出时后台写入，不把逐字符日志放进游戏帧。
     std::future<std::string> performanceExport;
-    // 主题与缩放切换后写回 settings.ini 的后台结果；不在帧内等待。
+    // 主题与缩放切换后写回 settings.ini、排序筛选写回 ui_state.ini 的后台结果；不在帧内等待。
     std::future<bool> themeSave;
     std::future<bool> scaleSave;
+    std::future<bool> uiStateSave;
     SearchTiming searchTiming;
     // 界面可变状态；曲库通过后台任务产生不可变快照。
     fs::path home,game;
@@ -79,7 +80,7 @@ struct View {
     // Ctrl+F9 请求录制性能数据；录制结束后自动导出一次。
     bool requestPerformanceRecord=false,performanceAutoExport=false;
     int move=0,difficultyMove=0;
-    bool listNavigation=true,horizontalNavigation=true,scrollSelection=false;
+    bool listNavigation=true,horizontalNavigation=true,scrollSelection=false,resetSelectionToTop=false,scrollToTop=false;
     SearchMode mode=SearchMode::Songs;
     CustomizationView customization;
     // 在任何查询启动前绑定同一个执行器，不在绘制帧替换正在工作的线程所有者。
@@ -135,8 +136,14 @@ struct View {
     void ClickSongBody(const Song& song);
     // 绘制共享原生搜索界面。
     void Draw();
-    // 重载可安全实时应用的界面配置。
+    // 重载可安全实时应用的界面配置（若 settings.ini 缺失则按默认模板首次生成）。
     void ReloadStyle();
+    // 启动时读取 ui_state.ini 恢复上次歌曲排序与筛选条件。
+    void LoadSavedUiState();
+    // 后台原子写回当前歌曲排序与筛选条件到 ui_state.ini。
+    void SaveCurrentUiState();
+    // 参数 column 为点击的表头列；按 升序 → 降序 → 恢复默认 循环切换排序并保存状态。
+    void CycleSongSort(SongSortColumn column);
     // 切换珍珠白／深色主题，下一帧生效，并在后台把 ui_theme 写回 settings.ini。
     void ToggleTheme();
     // 循环切换界面缩放档位，下一帧生效，并在后台把 ui_scale 写回 settings.ini。

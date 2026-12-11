@@ -1,5 +1,6 @@
 #include "core.h"
 #include "i18n.h"
+#include "song_metadata.h"
 #include <Windows.h>
 #include <algorithm>
 #include <fstream>
@@ -112,14 +113,21 @@ void PrepareSong(Song& song) {
 // 与 Search 的可见条件保持一致，只计未隐藏且该风格有谱面的歌曲；参数 catalog 为待发布的曲库。
 void CountPackSongs(Catalog& catalog) {
     for(auto& counts:catalog.packSongCounts) counts.clear();
+    catalog.styleSongCounts={};
     for(const auto& song:catalog.songs) {
         if(song.hidden) continue;
         for(size_t style=0;style<catalog.packSongCounts.size();++style) {
             const auto& charts=song.charts[style];
             if(std::none_of(charts.begin(),charts.end(),[](const Chart& c){ return c.available; })) continue;
+            ++catalog.styleSongCounts[style];
             for(const auto& source:song.sources) ++catalog.packSongCounts[style][source];
         }
     }
+}
+bool StyleOptionVisible(const Catalog* catalog, int style, int currentStyle) {
+    if(style<0 || style>=3) return false;
+    if(style==0 || style==std::clamp(currentStyle,0,2)) return true;
+    return catalog && catalog->styleSongCounts[style]>0;
 }
 // 完整过滤后进行稳定全局排序；参数 catalog/query/favorites 为曲库、条件与收藏。
 std::vector<Result> Search(const Catalog& catalog, const Query& query, const std::set<int>& favorites) {
@@ -148,20 +156,54 @@ std::vector<Result> Search(const Catalog& catalog, const Query& query, const std
         if (score) out.push_back({i,score});
     }
     const bool englishTitles=PrefersEnglishTitles();
+    const bool activeSort = query.sortColumn != SongSortColumn::Default && query.sortDirection != SortDirection::None;
+    const bool desc = query.sortDirection == SortDirection::Descending;
     std::stable_sort(out.begin(),out.end(),[&](const Result& a,const Result& b){
         const auto& x=catalog.songs[a.index]; const auto& y=catalog.songs[b.index];
-        if (query.sort==0 && a.score!=b.score) return a.score>b.score;
-        if (query.sort==2) {
-            const auto& left=englishTitles && !x.englishKey.empty()?x.englishKey:x.nameKey;
-            const auto& right=englishTitles && !y.englishKey.empty()?y.englishKey:y.nameKey;
-            if(left!=right) return left<right;
+        if (!activeSort) {
+            if (a.score!=b.score) return a.score>b.score;
+            return x.id<y.id;
         }
-        if (query.sort==3 || query.sort==4) {
-            int d=difficulty>=0?difficulty:3;
-            const auto& cx=x.charts[style][d]; const auto& cy=y.charts[style][d];
-            // 没有该难度的歌曲无论升降序都排在最后，不能因等级为 0 排到升序最前。
-            if(cx.available!=cy.available) return cx.available;
-            if(cx.level!=cy.level) return query.sort==3?cx.level>cy.level:cx.level<cy.level;
+        switch (query.sortColumn) {
+            case SongSortColumn::Name: {
+                const auto& left=englishTitles && !x.englishKey.empty()?x.englishKey:x.nameKey;
+                const auto& right=englishTitles && !y.englishKey.empty()?y.englishKey:y.nameKey;
+                if(left!=right) return desc?left>right:left<right;
+                break;
+            }
+            case SongSortColumn::ReleaseDate: {
+                const bool hx=x.metadata.releaseDate>0, hy=y.metadata.releaseDate>0;
+                if(hx!=hy) return hx;
+                if(x.metadata.releaseDate!=y.metadata.releaseDate)
+                    return desc?x.metadata.releaseDate>y.metadata.releaseDate:x.metadata.releaseDate<y.metadata.releaseDate;
+                break;
+            }
+            case SongSortColumn::Bpm: {
+                const auto& bx=ResolveSongBpm(x,difficulty);
+                const auto& by=ResolveSongBpm(y,difficulty);
+                if(bx.available!=by.available) return bx.available;
+                if(bx.maxBpm!=by.maxBpm) return desc?bx.maxBpm>by.maxBpm:bx.maxBpm<by.maxBpm;
+                if(bx.minBpm!=by.minBpm) return desc?bx.minBpm>by.minBpm:bx.minBpm<by.minBpm;
+                break;
+            }
+            case SongSortColumn::Easy:
+            case SongSortColumn::Normal:
+            case SongSortColumn::Hard:
+            case SongSortColumn::Extreme:
+            case SongSortColumn::ExExtreme: {
+                const int d=static_cast<int>(query.sortColumn)-static_cast<int>(SongSortColumn::Easy);
+                const auto& cx=x.charts[style][d]; const auto& cy=y.charts[style][d];
+                // 没有该难度的歌曲无论升降序都排在最后，不能因等级为 0 排到升序最前。
+                if(cx.available!=cy.available) return cx.available;
+                if(cx.level!=cy.level) return desc?cx.level>cy.level:cx.level<cy.level;
+                break;
+            }
+            case SongSortColumn::Pvid:
+                if(x.id!=y.id) return desc?x.id>y.id:x.id<y.id;
+                break;
+            case SongSortColumn::Default:
+            default:
+                break;
         }
         return x.id<y.id;
     }); return out;

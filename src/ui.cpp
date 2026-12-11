@@ -1,5 +1,7 @@
 #include "ui.h"
 #include "search_ui_style.h"
+#include "song_metadata.h"
+#include "ui_state.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Windows.h>
@@ -52,6 +54,10 @@ void View::Poll() {
             next->requiresRestart=next->configurationKey!=initialConfiguration;
             // 新快照索引不可复用旧结果，正在运行的旧查询由版本号丢弃。
             catalog=next; results.clear();++songCatalogGeneration;ResetSongBodyClick();
+            if(!query.pack.empty() && std::find(catalog->packs.begin(),catalog->packs.end(),query.pack)==catalog->packs.end()) {
+                query.pack.clear();
+                SaveCurrentUiState();
+            }
             if(invalidateSongNavigation) invalidateSongNavigation();
             status=Trf(Tx::song_status_ready,{{"count",std::to_string(catalog->songs.size())},{"ms",std::to_string((int)catalog->milliseconds)}});
             if(!catalog->diagnostics.empty()) status+=" "+catalog->diagnostics.front();
@@ -64,9 +70,16 @@ void View::Poll() {
             if(reply.revision==queryRevision) {
                 const auto publishStart=PerformanceNow();
                 results=std::move(reply.results); appliedRevision=reply.revision;
-                auto it=std::find_if(results.begin(),results.end(),[&](const Result& r){ return catalog->songs[r.index].id==selectedId; });
-                if(it==results.end()) selectedId=results.empty()?0:catalog->songs[results.front().index].id;
-                scrollSelection=true;
+                if(resetSelectionToTop) {
+                    resetSelectionToTop=false;
+                    selectedId=results.empty()?0:catalog->songs[results.front().index].id;
+                    scrollSelection=false;
+                    scrollToTop=true;
+                } else {
+                    auto it=std::find_if(results.begin(),results.end(),[&](const Result& r){ return catalog->songs[r.index].id==selectedId; });
+                    if(it==results.end()) selectedId=results.empty()?0:catalog->songs[results.front().index].id;
+                    scrollSelection=true;
+                }
                 performance->Query("歌曲",reply.revision,reply.timing,PerformanceNow()-publishStart);
             }
     },[&] {
@@ -194,8 +207,80 @@ void View::ClickSongBody(const Song& song) {
     songClickTime=now;songClickX=io.MousePos.x;songClickY=io.MousePos.y;
     Locate(song,currentDifficulty,SongOrigin::BodySingleClick);
 }
+// 参数 home 为插件目录；若用户 settings.ini 不存在则优先从 settings.default.ini 复制，否则写出内置默认配置。
+static void EnsureUserSettingsFile(const fs::path& home) {
+    if(home.empty()) return;
+    std::error_code error;
+    const auto userPath=home/"settings.ini";
+    if(fs::exists(userPath,error) || error) return;
+    const auto defaultPath=home/"settings.default.ini";
+    const auto tempPath=home/"settings.ini.tmp";
+    if(fs::exists(defaultPath,error) && !error) {
+        fs::copy_file(defaultPath,tempPath,fs::copy_options::overwrite_existing,error);
+        if(!error) {
+            MoveFileExW(tempPath.c_str(),userPath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+            return;
+        }
+    }
+    static constexpr const char* kDefaultSettings=
+        "# Search hotkey: Ctrl + this Win32 virtual-key code. Default 0x46 (F).\n"
+        "shortcut_vk=0x46\n"
+        "row_height=64\n"
+        "font_size=19\n"
+        "opacity=0.97\n"
+        "language=auto\n"
+        "ui_theme=pearl\n"
+        "ui_scale=auto\n"
+        "close_on_success=1\n"
+        "ui_color_output=auto\n"
+        "ui_white_nits=auto\n";
+    {
+        std::ofstream out(tempPath,std::ios::binary|std::ios::trunc);
+        out<<kDefaultSettings;
+        if(!out.good()) return;
+    }
+    MoveFileExW(tempPath.c_str(),userPath.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+}
+void View::LoadSavedUiState() {
+    if(home.empty()) return;
+    const auto saved=LoadUiState(home/"ui_state.ini");
+    query.sortColumn=saved.songSortColumn;
+    query.sortDirection=saved.songSortDirection;
+    query.pack=saved.songFilterPack;
+    query.difficulty=saved.songFilterDifficulty;
+    dirty=true;
+}
+void View::SaveCurrentUiState() {
+    if(home.empty()) return;
+    UiState state;
+    state.songSortColumn=query.sortColumn;
+    state.songSortDirection=query.sortDirection;
+    state.songFilterPack=query.pack;
+    state.songFilterDifficulty=query.difficulty;
+    uiStateSave=searchExecutor->Submit([path=home/"ui_state.ini",state=std::move(state)] {
+        return SaveUiState(path,state);
+    });
+}
+void View::CycleSongSort(SongSortColumn column) {
+    if(column==SongSortColumn::Default) {
+        query.sortColumn=SongSortColumn::Default;
+        query.sortDirection=SortDirection::None;
+    } else if(query.sortColumn!=column) {
+        query.sortColumn=column;
+        query.sortDirection=SortDirection::Ascending;
+    } else if(query.sortDirection==SortDirection::Ascending) {
+        query.sortDirection=SortDirection::Descending;
+    } else {
+        query.sortColumn=SongSortColumn::Default;
+        query.sortDirection=SortDirection::None;
+    }
+    resetSelectionToTop=true;
+    dirty=true;
+    SaveCurrentUiState();
+}
 // 读取简单界面配置；只在显式刷新时更新，不改变输入文本和选择。
 void View::ReloadStyle() {
+    EnsureUserSettingsFile(home);
     std::ifstream in(home/"settings.ini"); std::string line;
     while(std::getline(in,line)) {
         auto eq=line.find('='); if(eq==std::string::npos) continue;
@@ -323,10 +408,17 @@ void SetupStyle(float size,float scale) {
         difficultyFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),digitSize,&config,digits.Data);
         if(const auto bold=fonts/"msyhbd.ttc";fs::exists(bold))
             difficultyBoldFont=io.Fonts->AddFontFromFileTTF(Utf8(bold.wstring()).c_str(),digitSize,&config,digits.Data);
-        // 列名只有固定英文，收录基本拉丁字符即可。
+        // 列名以英文和排序箭头为主，额外收录 ↑↓ 供表头排序指示使用。
+        static ImVector<ImWchar> headerRanges;
+        if(headerRanges.empty()) {
+            ImFontGlyphRangesBuilder headerBuilder;
+            headerBuilder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+            headerBuilder.AddText("↑↓");
+            headerBuilder.BuildRanges(&headerRanges);
+        }
         ImFontConfig header;header.FontNo=1;
         if(pixelSize>=24.0f) {header.OversampleH=1;header.OversampleV=1;}
-        headerFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),std::round(pixelSize*17.0f/19.0f),&header,io.Fonts->GetGlyphRangesDefault());
+        headerFont=io.Fonts->AddFontFromFileTTF(Utf8(yahei.wstring()).c_str(),std::round(pixelSize*17.0f/19.0f),&header,headerRanges.Data);
     }
     ApplyUiTheme(ImGui::GetStyle());
 }
@@ -432,37 +524,49 @@ void View::Draw() {
     bool searchActive=ImGui::IsItemActive();
     const char* styles[]={Tr(Tx::style_arcade),Tr(Tx::style_console),Tr(Tx::style_mixed)};
     const char* difficulties[]={"EASY","NORMAL","HARD","EXTREME","EXTRA EXTREME"};
-    const char* sorts[]={Tr(Tx::sort_relevance),Tr(Tx::sort_pvid_asc),Tr(Tx::sort_name),Tr(Tx::sort_level_desc),Tr(Tx::sort_level_asc)};
     ControlGroupLabel(Tr(Tx::filter_label));
     ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_pack)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(230.0f));
     const std::string packPreview=query.pack.empty()?Tr(Tx::filter_all_sources):catalog?PackFilterLabel(*catalog,query.pack,query.style):query.pack;
     if(ImGui::BeginCombo("##曲包筛选",packPreview.c_str())) {
-        if(ImGui::Selectable(Tr(Tx::filter_all_sources),query.pack.empty())) { query.pack.clear(); dirty=true; }
+        if(ImGui::Selectable(Tr(Tx::filter_all_sources),query.pack.empty())) { query.pack.clear(); dirty=true; SaveCurrentUiState(); }
         if(catalog) for(const auto& p:catalog->packs) {
             // 当前风格下没有歌曲的来源不列出；已选中的保留，便于看到并改回。
             const auto& counts=catalog->packSongCounts[std::clamp(query.style,0,2)];
             if(p!=query.pack && !counts.contains(p)) continue;
             const auto label=PackFilterLabel(*catalog,p,query.style)+"##"+p;
-            if(ImGui::Selectable(label.c_str(),p==query.pack)) { query.pack=p; dirty=true; }
+            if(ImGui::Selectable(label.c_str(),p==query.pack)) { query.pack=p; dirty=true; SaveCurrentUiState(); }
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_style)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(170.0f));
-    if(ImGui::Combo("##风格筛选",&query.style,styles,3)) dirty=true;
-    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_difficulty)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(165.0f));
-    if(ImGui::BeginCombo("##难度筛选",query.difficulty<0?Tr(Tx::filter_all_difficulties):difficulties[query.difficulty])) {
-        if(ImGui::Selectable(Tr(Tx::filter_all_difficulties),query.difficulty<0)) { query.difficulty=-1; dirty=true; }
-        for(int d=0;d<5;++d) if(ImGui::Selectable(difficulties[d],query.difficulty==d)) { query.difficulty=d; dirty=true; }
+    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_style)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(165.0f));
+    const int currentStyle=std::clamp(query.style,0,2);
+    if(ImGui::BeginCombo("##风格筛选",styles[currentStyle])) {
+        for(int s=0;s<3;++s) {
+            if(!StyleOptionVisible(catalog.get(),s,currentStyle)) continue;
+            if(ImGui::Selectable(styles[s],currentStyle==s)) { query.style=s; dirty=true; }
+        }
         ImGui::EndCombo();
     }
-    ControlGroupLabel(Tr(Tx::sort_label));
-    ImGui::SetNextItemWidth(UiScaled(190.0f)); if(ImGui::Combo("##结果排序",&query.sort,sorts,5)) dirty=true;
-    ImGui::SameLine(); if(ImGui::Button(Tr(Tx::song_refresh))) Refresh();
+    ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(Tr(Tx::filter_difficulty)); ImGui::SameLine(); ImGui::SetNextItemWidth(UiScaled(160.0f));
+    if(ImGui::BeginCombo("##难度筛选",query.difficulty<0?Tr(Tx::filter_all_difficulties):difficulties[query.difficulty])) {
+        if(ImGui::Selectable(Tr(Tx::filter_all_difficulties),query.difficulty<0)) { query.difficulty=-1; dirty=true; SaveCurrentUiState(); }
+        for(int d=0;d<5;++d) if(ImGui::Selectable(difficulties[d],query.difficulty==d)) { query.difficulty=d; dirty=true; SaveCurrentUiState(); }
+        ImGui::EndCombo();
+    }
+    const float refreshW=ImGui::CalcTextSize(Tr(Tx::song_refresh)).x+ImGui::GetStyle().FramePadding.x*2;
+    const float reloadW=ImGui::CalcTextSize(Tr(Tx::song_reload_style)).x+ImGui::GetStyle().FramePadding.x*2;
+    const float actionsW=refreshW+reloadW+ImGui::GetStyle().ItemSpacing.x*2;
+    if(ImGui::GetContentRegionAvail().x>=actionsW) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),ImGui::GetWindowContentRegionMax().x-(refreshW+reloadW+ImGui::GetStyle().ItemSpacing.x)));
+    }
+    if(ImGui::Button(Tr(Tx::song_refresh))) Refresh();
     ImGui::SameLine(); if(ImGui::Button(Tr(Tx::song_reload_style))) ReloadStyle();
     // Enter 跳过防抖，但仍不等待后台；查询完成后才提交最新结果。
     if(requestEnter) queryDue=std::chrono::steady_clock::time_point{};
     Poll();
-    ImGui::Separator(); ImGui::TextColored(SearchResultTextColor(),"%s",(Trf(Tx::song_results,{{"count",std::to_string(results.size())}})+(SearchPending()?Tr(Tx::song_searching):"")+"  ·  "+(composing?Tr(Tx::song_composing):Tr(Tx::song_key_hints))).c_str());
+    const bool showSearching=SearchPending() && searching.valid() && (PerformanceNow()-searchTiming.submitted)>120.0;
+    ImGui::Separator(); ImGui::TextColored(SearchResultTextColor(),"%s",(Trf(Tx::song_results,{{"count",std::to_string(results.size())}})+"  ·  "+(composing?Tr(Tx::song_composing):Tr(Tx::song_key_hints))+(showSearching?Tr(Tx::song_searching):"")).c_str());
     Navigate();
     if(requestEscape && !composing) { open=false; requestEnter=false; }
     if(requestEnter && !composing && catalog && !SearchPending()) {
@@ -487,8 +591,10 @@ void View::Draw() {
     const ImVec2 chip(std::round(68*unit),std::round(33*unit));
     const ImVec2 cellPadding(std::round(6*unit),std::round(6*unit));
     const float diffWidth=chip.x;
-    // 按参照图：曲名列左侧内缩 10px；PVID 列与前一色块之间共 72px，数字在这段里居中，表格右侧不再另留边距。
+    // 按参照图：曲名列左侧内缩 10px；新增紧凑发布日期与 BPM 列放在名称与难度之间；PVID 列右侧不留额外边距。
     const float nameInset=std::round(10*unit);
+    const float dateWidth=std::round(116*unit);
+    const float bpmWidth=std::round(84*unit);
     const float pvidWidth=std::round(72*unit)-cellPadding.x*2;
     const float headerHeight=std::round(40*unit);
     // 参数 width 为文字宽度；返回 PVID 列中文字左端，居中范围包含左侧列间空隙。
@@ -503,32 +609,61 @@ void View::Draw() {
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav,true);
     const bool playlistSongOnly=songLocateWithoutChart && songLocateWithoutChart();
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,cellPadding);
-    const bool tableOpen=ImGui::BeginTable("歌曲列表",7,ImGuiTableFlags_ScrollY|ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerH, {0,std::max(UiScaled(120.0f),ImGui::GetContentRegionAvail().y-UiScaled(62.0f))});
+    const bool tableOpen=ImGui::BeginTable("歌曲列表",9,ImGuiTableFlags_ScrollY|ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerH, {0,std::max(UiScaled(120.0f),ImGui::GetContentRegionAvail().y-UiScaled(62.0f))});
     ImGui::PopStyleVar();
     if(tableOpen) {
         const float scroll=ImGui::GetScrollY();
         if(songListScroll!=scroll || ImGui::GetIO().MouseWheel!=0) ResetSongBodyClick();
         songListScroll=scroll;
         ImGui::TableSetupColumn(Tr(Tx::song_column_name),ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(Tr(Tx::song_column_release_date),ImGuiTableColumnFlags_WidthFixed,dateWidth);
+        ImGui::TableSetupColumn(Tr(Tx::song_column_bpm),ImGuiTableColumnFlags_WidthFixed,bpmWidth);
         const char* headers[]={"EASY","NORMAL","HARD","EXTREME","EX EXT"};
         for(int d=0;d<5;++d) ImGui::TableSetupColumn(headers[d],ImGuiTableColumnFlags_WidthFixed,diffWidth);
         ImGui::TableSetupColumn("PVID",ImGuiTableColumnFlags_WidthFixed,pvidWidth); ImGui::TableSetupScrollFreeze(0,1);
-        // 自绘表头：加高并让难度与 PVID 列名居中，曲名列与正文同样内缩；各列名与正文同字号。
+        static constexpr std::array<SongSortColumn,9> kColumnSorts={
+            SongSortColumn::Name,SongSortColumn::ReleaseDate,SongSortColumn::Bpm,
+            SongSortColumn::Easy,SongSortColumn::Normal,SongSortColumn::Hard,SongSortColumn::Extreme,SongSortColumn::ExExtreme,
+            SongSortColumn::Pvid
+        };
+        // 自绘可点击三态排序表头：支持升序/降序/恢复默认，并在激活列展示方向箭头与高亮。
         ImGui::TableNextRow(ImGuiTableRowFlags_Headers,headerHeight);
-        for(int column=0;column<7;++column) {
+        for(int column=0;column<9;++column) {
             ImGui::TableSetColumnIndex(column);ImGui::PushID(column);
-            const char* name=ImGui::TableGetColumnName(column);
+            const char* rawName=ImGui::TableGetColumnName(column);
+            const SongSortColumn colSort=kColumnSorts[static_cast<size_t>(column)];
+            const bool activeCol=query.sortColumn==colSort && query.sortDirection!=SortDirection::None;
+            std::string label(rawName);
+            if(activeCol) label+=(query.sortDirection==SortDirection::Ascending?" ↑":" ↓");
             const ImVec2 at=ImGui::GetCursorScreenPos();const float available=ImGui::GetContentRegionAvail().x;
             ImGui::TableHeader("##表头");
-            ImFont* font=column && headerFont?headerFont:ImGui::GetFont();
-            const ImVec2 size=font->CalcTextSizeA(font->FontSize,FLT_MAX,0,name);
-            const float x=column==0?at.x+nameInset:column==6?pvidTextX(size.x):at.x+(available-size.x)*0.5f;
-            ImGui::GetWindowDrawList()->AddText(font,font->FontSize,{std::round(x),std::round(at.y+(headerHeight-cellPadding.y*2-size.y)*0.5f)},ImGui::GetColorU32(Palette().songMetaText),name);
+            const bool headerHovered=ImGui::IsItemHovered();
+            if(ImGui::IsItemClicked(ImGuiMouseButton_Left)) CycleSongSort(colSort);
+            bool asciiOnly=true;
+            for(const unsigned char* p=reinterpret_cast<const unsigned char*>(rawName);*p;++p) if(*p>=0x80) { asciiOnly=false; break; }
+            ImFont* font=(column>=2 && headerFont)?headerFont:(column==1 && asciiOnly && headerFont)?headerFont:ImGui::GetFont();
+            const float fontSize=(column==1 && !asciiOnly && headerFont)?headerFont->FontSize:font->FontSize;
+            const ImVec2 size=font->CalcTextSizeA(fontSize,FLT_MAX,0,label.c_str());
+            const float x=column==0?at.x+nameInset:column==8?pvidTextX(size.x):at.x+(available-size.x)*0.5f;
+            const ImVec4 textColor=activeCol?Palette().songTitleText:headerHovered?Palette().songTitleText:Palette().songMetaText;
+            ImGui::GetWindowDrawList()->AddText(font,fontSize,{std::round(x),std::round(at.y+(headerHeight-cellPadding.y*2-size.y)*0.5f)},ImGui::GetColorU32(textColor),label.c_str());
+            if(activeCol) {
+                const float barY=at.y+headerHeight-cellPadding.y*2-std::max(2.0f,UiScaled(2.0f));
+                ImGui::GetWindowDrawList()->AddRectFilled({at.x,barY},{at.x+available,barY+std::max(2.0f,UiScaled(2.0f))},Palette().tabUnderline);
+            }
+            if(headerHovered && (column==1 || column==2)) {
+                ImGui::BeginTooltip();
+                ImGui::PushTextWrapPos(UiScaled(420.0f));
+                ImGui::TextUnformatted(Tr(column==1?Tx::song_tooltip_header_release_date:Tx::song_tooltip_header_bpm));
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
             ImGui::PopID();
         }
         ImGuiListClipper clipper; clipper.Begin((int)results.size(),songRow);
+        if(scrollToTop) { ImGui::SetScrollY(0.0f); scrollToTop=false; }
         // 键盘选中在裁剪范围外时先滚动到目标行，下帧由裁剪器绘制。
-        if(scrollSelection) for(size_t i=0;i<results.size();++i) if(catalog->songs[results[i].index].id==selectedId) {
+        else if(scrollSelection) for(size_t i=0;i<results.size();++i) if(catalog->songs[results[i].index].id==selectedId) {
             float top=(float)i*songRow,bottom=top+songRow;
             float scroll=ImGui::GetScrollY(),visible=ImGui::GetWindowHeight()-ImGui::GetFrameHeightWithSpacing();
             if(top<scroll) ImGui::SetScrollY(top);
@@ -549,9 +684,7 @@ void View::Draw() {
             }
             ImGui::InvisibleButton("名称",{ImGui::GetContentRegionAvail().x,cellContent});
             const float nameWidth=ImGui::GetItemRectSize().x-nameInset;
-            if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                songBodyHit=true;ClickSongBody(song);
-            }
+            bool diffChipHovered=false;
             // 曲名与别名两行作为一个整体在行内垂直居中；中日文字形在行框里偏下约 1px，上移后视觉居中。
             bool hovered=ImGui::IsItemHovered(); ImGui::SetCursorScreenPos({pos.x+nameInset,pos.y+std::round((cellContent-nameBlock)*0.5f-unit)});
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{ImGui::GetStyle().ItemSpacing.x,lineGap});
@@ -569,8 +702,63 @@ void View::Draw() {
                 ImGui::BeginTooltip(); ImGui::TextUnformatted(song.name.c_str()); ImGui::TextUnformatted(song.english.c_str()); ImGui::TextUnformatted(song.reading.c_str()); ImGui::TextUnformatted(song.aliases.c_str());
                 for(const auto& p:song.sources) ImGui::TextUnformatted(Trf(Tx::song_tooltip_source,{{"source",p}}).c_str()); ImGui::EndTooltip();
             }
+            {
+                // 发布日期列（第 1 列）：按地区纯数字格式显示，缺失显示破折号；悬停补充 ExEx 公开日期。
+                ImGui::TableSetColumnIndex(1);
+                const float avail=ImGui::GetContentRegionAvail().x;
+                const std::string dateText=FormatReleaseDate(song.metadata.releaseDate,CurrentLocale());
+                const std::string shown=dateText.empty()?"—":dateText;
+                const ImVec2 textSize=ImGui::CalcTextSize(shown.c_str());
+                const ImVec2 cellTop=ImGui::GetCursorScreenPos();
+                ImGui::InvisibleButton("##日期",{avail,cellContent});
+                const bool dateHovered=ImGui::IsItemHovered();
+                ImVec4 dateColor=Palette().songMetaText;
+                if(dateText.empty()) dateColor.w*=0.5f;
+                ImGui::GetWindowDrawList()->AddText(
+                    {std::round(cellTop.x+(avail-textSize.x)*0.5f),std::round(pos.y+(cellContent-textSize.y)*0.5f)},
+                    ImGui::GetColorU32(dateColor),shown.c_str());
+                if(dateHovered && song.metadata.exexReleaseDate>0) {
+                    ImGui::BeginTooltip();
+                    if(!dateText.empty()) ImGui::TextUnformatted(Trf(Tx::song_tooltip_release_date,{{"date",dateText}}).c_str());
+                    const std::string exDate=FormatReleaseDate(song.metadata.exexReleaseDate,CurrentLocale());
+                    if(!exDate.empty()) ImGui::TextUnformatted(Trf(Tx::song_tooltip_exex_release_date,{{"date",exDate}}).c_str());
+                    ImGui::EndTooltip();
+                }
+            }
+            {
+                // BPM 列（第 2 列）：跟随难度筛选或按主难度优先级展示；多难度差异或变速说明悬停展开。
+                ImGui::TableSetColumnIndex(2);
+                const float avail=ImGui::GetContentRegionAvail().x;
+                const auto& bpm=ResolveSongBpm(song,query.difficulty);
+                const std::string shown=bpm.available?bpm.text:"—";
+                const ImVec2 textSize=ImGui::CalcTextSize(shown.c_str());
+                const ImVec2 cellTop=ImGui::GetCursorScreenPos();
+                ImGui::InvisibleButton("##BPM",{avail,cellContent});
+                const bool bpmHovered=ImGui::IsItemHovered();
+                ImVec4 bpmColor=Palette().songMetaText;
+                if(!bpm.available) bpmColor.w*=0.5f;
+                ImGui::GetWindowDrawList()->AddText(
+                    {std::round(cellTop.x+(avail-textSize.x)*0.5f),std::round(pos.y+(cellContent-textSize.y)*0.5f)},
+                    ImGui::GetColorU32(bpmColor),shown.c_str());
+                if(bpmHovered && (song.metadata.bpmVaries || !song.metadata.note.empty())) {
+                    ImGui::BeginTooltip();
+                    ImGui::PushTextWrapPos(UiScaled(420.0f));
+                    if(song.metadata.bpmVaries) {
+                        ImGui::TextUnformatted(Tr(Tx::song_tooltip_bpm_header));
+                        for(int d=0;d<5;++d) {
+                            if(!song.metadata.bpm[d].available) continue;
+                            ImGui::Text("%s: %s",headers[d],song.metadata.bpm[d].text.c_str());
+                        }
+                    }
+                    if(!song.metadata.note.empty()) {
+                        ImGui::TextUnformatted(Trf(Tx::song_tooltip_bpm_note,{{"note",song.metadata.note}}).c_str());
+                    }
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+            }
             for(int d=0;d<5;++d) {
-                ImGui::TableSetColumnIndex(d+1); const auto& c=song.charts[query.style][d];
+                ImGui::TableSetColumnIndex(d+3); const auto& c=song.charts[query.style][d];
                 ImGui::PushID(d);
                 // 难度按钮使用独立不透明底色和彩色边框，避免被选中行的青绿色底色淹没。
                 const auto tint=DifficultyButtonColors(d,colors[d],c.available);
@@ -587,6 +775,7 @@ void View::Draw() {
                 // 扁色块高度只比字高多一点，去掉上下内边距，数字才能居中。
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
                 if(ImGui::Button("##难度",chip)) Locate(song,d,SongOrigin::DifficultyButton);
+                if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled|ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) diffChipHovered=true;
                 {
                     // 数字用难度专用字体自绘居中；当前难度换粗体。
                     ImFont* font=selected && difficultyBoldFont?difficultyBoldFont:difficultyFont?difficultyFont:ImGui::GetFont();
@@ -600,10 +789,23 @@ void View::Draw() {
                     ImGui::BeginTooltip(); ImGui::TextUnformatted(c.available?c.source.c_str():Tr(Tx::song_no_chart_style)); if(c.available) ImGui::TextUnformatted(c.script.c_str()); ImGui::EndTooltip();
                 } ImGui::PopID();
             }
-            ImGui::TableSetColumnIndex(6);
+            ImGui::TableSetColumnIndex(8);
             {char pvid[16];snprintf(pvid,sizeof(pvid),"%04d",song.id);
              ImGui::SetCursorScreenPos({pvidTextX(ImGui::CalcTextSize(pvid).x),pos.y+(cellContent-ImGui::GetTextLineHeight())*0.5f});}
-            ImGui::TextColored(Palette().songMetaText,"%04d",song.id); ImGui::PopID();
+            ImGui::TextColored(Palette().songMetaText,"%04d",song.id);
+            {
+                const ImRect clip=ImGui::GetCurrentWindow()->InnerClipRect;
+                const ImVec2 mouse=ImGui::GetIO().MousePos;
+                const float rowMinY=pos.y-cellPadding.y,rowMaxY=rowMinY+songRow;
+                if(!diffChipHovered && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)
+                    && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
+                    && clip.Contains(mouse) && mouse.y>=rowMinY && mouse.y<rowMaxY
+                    && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    songBodyHit=true;
+                    ClickSongBody(song);
+                }
+            }
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }

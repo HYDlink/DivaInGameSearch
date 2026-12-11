@@ -244,6 +244,8 @@ const char* UiThemeName(UiTheme theme) { return theme==UiTheme::Pearl?"pearl":"c
 UiTheme CurrentUiTheme() { return currentTheme; }
 const UiPalette& Palette() { return currentTheme==UiTheme::Pearl?kPearl:kClassic; }
 void ApplyUiTheme(ImGuiStyle& style) {
+    // 先还原 ImGui 默认样式，避免多次切换缩放/主题时 ScaleAllSizes 对 WindowMinSize 等未显式重置字段反复累乘。
+    style=ImGuiStyle();
     if(currentTheme==UiTheme::Pearl) ApplyPearl(style); else ApplyClassic(style);
     const float scale=CurrentUiScale();
     if(std::abs(scale-1.0f)>=0.005f) {
