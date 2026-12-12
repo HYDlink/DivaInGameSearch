@@ -1,6 +1,7 @@
 #include "core.h"
 #include "selector.h"
 #include "song_metadata.h"
+#include "dsc_bpm.h"
 #include "ui_state.h"
 #include <Windows.h>
 #include <fstream>
@@ -276,9 +277,191 @@ static void TestSelector() {
     unavailableSel.Tick(unavailableMem,19001);unavailableSel.Tick(unavailableMem,19050);unavailableSel.Tick(unavailableMem,19140);unavailableSel.Tick(unavailableMem,19230);unavailableSel.Tick(unavailableMem,19320);
     Check(unavailableMem.styleToggles==3 && unavailableMem.styleClears>=1 && !unavailableSel.succeeded,"目标风格不存在时未在三次尝试后安全中止");
 }
+// 构造测试用 FT 新布局 .dsc 二进制流；参数 words 为 32 位指令字序列。
+static std::vector<char> BuildDscBytes(const std::vector<std::int32_t>& words) {
+    std::vector<char> out;
+    out.resize((words.size() + 2) * 4);
+    const std::uint32_t sig = 0x15122517u;
+    std::memcpy(out.data(), &sig, 4);
+    for (size_t i = 0; i < words.size(); ++i) {
+        std::memcpy(out.data() + (i + 1) * 4, &words[i], 4);
+    }
+    const std::int32_t endOp = 0;
+    std::memcpy(out.data() + (words.size() + 1) * 4, &endOp, 4);
+    return out;
+}
+// 写入二进制测试文件；参数 path/bytes 为目标路径与字节内容。
+static void WriteBytes(const diva::fs::path& path, const std::vector<char>& bytes) {
+    diva::fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+// 验证 .dsc BPM 自动提取算法、磁盘增量缓存与当前选中难度优先展示/排序。
+static void TestDscBpmAndCache(const diva::fs::path& projectRoot) {
+    using namespace diva;
+    auto pushTarget = [](std::vector<std::int32_t>& w, std::int32_t time10us, std::int32_t type = 0) {
+        w.push_back(1); w.push_back(time10us); // TIME
+        w.push_back(6); w.push_back(type); w.push_back(100000); w.push_back(100000);
+        w.push_back(0); w.push_back(300000); w.push_back(500); w.push_back(2); // TARGET
+    };
+
+    // 1. BAR_TIME_SET 提取（128 BPM，4/4 拍）。
+    {
+        std::vector<std::int32_t> w;
+        w.push_back(28); w.push_back(128); w.push_back(3); // BAR_TIME_SET(128, 4-1)
+        for (int k = 0; k < 10; ++k) pushTarget(w, k * 50000);
+        const auto bytes = BuildDscBytes(w);
+        const auto bpm = ExtractDscBpmFromMemory(bytes.data(), bytes.size());
+        Check(bpm.available && bpm.text == "128", "BAR_TIME_SET 提取 BPM 失败");
+    }
+
+    // 2. TARGET_FLYING_TIME 首音符孤立噪声过滤（1 颗 1668ms + 200 颗 1751ms => 137）。
+    {
+        std::vector<std::int32_t> w;
+        w.push_back(58); w.push_back(1668);
+        pushTarget(w, 10000);
+        w.push_back(58); w.push_back(1751);
+        for (int k = 1; k <= 200; ++k) pushTarget(w, 10000 + k * 25000);
+        const auto bytes = BuildDscBytes(w);
+        const auto bpm = ExtractDscBpmFromMemory(bytes.data(), bytes.size());
+        Check(bpm.available && bpm.text == "137", "TARGET_FLYING_TIME 未过滤单颗首音符噪声");
+    }
+
+    // 2b. 主机 F 格式（0x12020220，11 参 TARGET 内嵌单音符飞行时间）与 F2nd PVSC 容器。
+    {
+        std::vector<std::uint32_t> fWords = {0x12020220u, 28u, 100u, 3u};
+        for (int n = 0; n < 4; ++n) {
+            fWords.push_back(1u); fWords.push_back(static_cast<std::uint32_t>(n * 10000));
+            fWords.push_back(6u);
+            fWords.insert(fWords.end(), {0u, 0xFFFFFFFFu, 0xFFFFFFFFu, 100000u, 100000u, 0u, 2u, 300000u, 500u, 1500u, 3u});
+        }
+        fWords.push_back(0u);
+        const auto fb = ExtractDscBpmFromMemory(fWords.data(), fWords.size() * 4);
+        Check(fb.available && fb.text == "160", "F 格式单音符飞行时间 BPM 提取异常");
+
+        std::vector<std::uint32_t> pvsc = {
+            0x43535650u, 0u, 0x20u, 0x10000000u, 0u, 0u, 0u, 0u,
+            0x13120420u, 0u
+        };
+        for (int n = 0; n < 4; ++n) {
+            pvsc.push_back(1u); pvsc.push_back(static_cast<std::uint32_t>(n * 10000));
+            pvsc.push_back(6u);
+            pvsc.insert(pvsc.end(), {0u, 0xFFFFFFFFu, 0xFFFFFFFFu, 100000u, 100000u, 0u, 2u, 300000u, 500u, 1200u, 3u, 0xFFFFFFFFu});
+        }
+        pvsc.push_back(0u);
+        const auto f2b = ExtractDscBpmFromMemory(pvsc.data(), pvsc.size() * 4);
+        Check(f2b.available && f2b.text == "200", "F2nd PVSC 容器 DSC BPM 提取异常");
+    }
+
+    // 3. TARGET_FLYING_TIME 变速区间 + 失败分支（branch=1）忽略。
+    {
+        std::vector<std::int32_t> w;
+        w.push_back(58); w.push_back(2000); // 120 BPM
+        for (int k = 0; k < 20; ++k) pushTarget(w, k * 25000);
+        w.push_back(58); w.push_back(1200); // 200 BPM
+        for (int k = 20; k < 40; ++k) pushTarget(w, k * 25000);
+        w.push_back(65); w.push_back(1); // PV_BRANCH_MODE = fail
+        w.push_back(58); w.push_back(3000); // 80 BPM（失败分支，应忽略）
+        for (int k = 40; k < 80; ++k) pushTarget(w, k * 25000);
+        const auto bytes = BuildDscBytes(w);
+        const auto bpm = ExtractDscBpmFromMemory(bytes.data(), bytes.size());
+        Check(bpm.available && bpm.text == "120~200", "变速区间或失败分支过滤失败");
+    }
+
+    // 4. 极端无流速指令兜底：纯 Note 命中间隔众数（200ms 八分音 => 150 BPM）。
+    {
+        std::vector<std::int32_t> w;
+        for (int k = 0; k < 30; ++k) pushTarget(w, k * 20000); // 200ms 间隔
+        const auto bytes = BuildDscBytes(w);
+        const auto bpm = ExtractDscBpmFromMemory(bytes.data(), bytes.size());
+        Check(bpm.available && bpm.text == "150", "无流速指令时的 Note 间隔兜底估算失败");
+    }
+
+    // 5. 端到端增量缓存、修改重扫、用户覆盖优先级与当前选中难度优先展示/排序。
+    const fs::path root = projectRoot / L"build/tmp/dsc-bpm-test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path h = root / L"home";
+    const fs::path g = root / L"game";
+    Write(h / L"data/base_pv_db.txt", "");
+    Write(h / L"data/song_metadata.toml", "");
+    Write(g / L"config.toml", "enabled=true\nmods='mods'\npriority=['PackA']\n");
+    Write(g / L"mods/PackA/config.toml", "enabled=true\nname='自定义曲包'\ninclude=['.']\n");
+    Write(g / L"mods/PackA/rom/mod_pv_db.txt",
+        "pv_5001.song_name=曲目甲\n"
+        "pv_5001.difficulty.normal.length=1\n"
+        "pv_5001.difficulty.normal.0.level=PV_LV_05_0\n"
+        "pv_5001.difficulty.normal.0.script_file_name=rom/script/pv_5001_normal.dsc\n"
+        "pv_5001.difficulty.extreme.length=1\n"
+        "pv_5001.difficulty.extreme.0.level=PV_LV_09_0\n"
+        "pv_5001.difficulty.extreme.0.script_file_name=rom/script/pv_5001_extreme.dsc\n"
+        "pv_5002.song_name=曲目乙\n"
+        "pv_5002.difficulty.normal.length=1\n"
+        "pv_5002.difficulty.normal.0.level=PV_LV_05_0\n"
+        "pv_5002.difficulty.normal.0.script_file_name=rom/script/pv_5002_normal.dsc\n"
+        "pv_5002.difficulty.extreme.length=1\n"
+        "pv_5002.difficulty.extreme.0.level=PV_LV_09_0\n"
+        "pv_5002.difficulty.extreme.0.script_file_name=rom/script/pv_5002_extreme.dsc\n");
+
+    auto makeConstTft = [&](int ms, int count) {
+        std::vector<std::int32_t> w;
+        w.push_back(58); w.push_back(ms);
+        for (int k = 0; k < count; ++k) pushTarget(w, k * 25000);
+        return BuildDscBytes(w);
+    };
+    const fs::path s5001Normal = g / L"mods/PackA/rom/script/pv_5001_normal.dsc";
+    const fs::path s5001Extreme = g / L"mods/PackA/rom/script/pv_5001_extreme.dsc";
+    const fs::path s5002Normal = g / L"mods/PackA/rom/script/pv_5002_normal.dsc";
+    const fs::path s5002Extreme = g / L"mods/PackA/rom/script/pv_5002_extreme.dsc";
+    // 曲目甲：Normal=120, Extreme=180；曲目乙：Normal=160, Extreme=140（用于测试切换当前难度时 BPM 排序翻转）。
+    WriteBytes(s5001Normal, makeConstTft(2000, 12));  // 120
+    WriteBytes(s5001Extreme, makeConstTft(1333, 12)); // 180
+    WriteBytes(s5002Normal, makeConstTft(1500, 12));  // 160
+    WriteBytes(s5002Extreme, makeConstTft(1714, 12)); // 140
+
+    auto joinDiag = [](const Catalog& c) {
+        std::string all;
+        for (const auto& d : c.diagnostics) all += d + "\n";
+        return all;
+    };
+
+    const auto first = LoadCatalog(h, g);
+    Check(fs::exists(h / L"dsc_bpm_cache.tsv"), "首次扫描未生成磁盘缓存文件 dsc_bpm_cache.tsv");
+    Check(joinDiag(first).find("命中缓存 0 份，新扫描 4 份") != std::string::npos, "首次加载未按预期执行冷扫描");
+    Check(first.songs.size() == 2, "测试曲库数量不符");
+    Check(ResolveSongBpm(first.songs[0], 0, -1, 1).text == "120", "未优先展示当前选中难度 Normal BPM");
+    Check(ResolveSongBpm(first.songs[0], 0, -1, 3).text == "180", "未优先展示当前选中难度 Extreme BPM");
+    Check(ResolveSongBpm(first.songs[0], 0, -1, 4).text == "180", "缺失当前选中难度 ExEx 时未回退到 Extreme BPM");
+    Check(SongBpmVaries(first.songs[0], 0), "分难度 .dsc BPM 差异未被 SongBpmVaries 识别");
+
+    // 按当前选中难度进行 BPM 升序排序：选中 Normal 时 甲(120) < 乙(160)；选中 Extreme 时 乙(140) < 甲(180)。
+    Query bq; bq.sortColumn = SongSortColumn::Bpm; bq.sortDirection = SortDirection::Ascending; bq.difficulty = -1;
+    bq.preferredDifficulty = 1;
+    auto byNormal = Search(first, bq, {});
+    Check(byNormal.size() == 2 && first.songs[byNormal[0].index].id == 5001, "选中 Normal 时 BPM 升序结果不正确");
+    bq.preferredDifficulty = 3;
+    auto byExtreme = Search(first, bq, {});
+    Check(byExtreme.size() == 2 && first.songs[byExtreme[0].index].id == 5002, "选中 Extreme 时 BPM 升序未切换为当前难度口径");
+
+    // 二次加载应全部命中缓存。
+    const auto second = LoadCatalog(h, g);
+    Check(joinDiag(second).find("命中缓存 4 份，新扫描 0 份") != std::string::npos, "二次加载未全部命中 DSC BPM 缓存");
+
+    // 更新其中一份 .dsc（曲目甲 Extreme 改为 200 BPM 且尺寸变更）：应增量重扫 1 份，其余 3 份命中缓存。
+    WriteBytes(s5001Extreme, makeConstTft(1200, 18)); // 200 BPM，且文件长度变更
+    const auto updated = LoadCatalog(h, g);
+    Check(joinDiag(updated).find("命中缓存 3 份，新扫描 1 份") != std::string::npos, "谱面更新后未触发增量重扫");
+    Check(ResolveSongBpm(updated.songs[0], 0, -1, 3).text == "200", "增量重扫后未更新 Extreme BPM");
+
+    // 用户根目录 song_metadata.toml 覆盖应高于 .dsc 自动提取，同时保留未覆盖难度的 .dsc 值。
+    Write(h / L"song_metadata.toml", "[song.5001]\nbpm_extreme = \"222\"\n");
+    const auto overridden = LoadCatalog(h, g);
+    Check(ResolveSongBpm(overridden.songs[0], 0, -1, 3).text == "222", "用户 song_metadata.toml 未覆盖 .dsc 自动提取 BPM");
+    Check(ResolveSongBpm(overridden.songs[0], 0, -1, 1).text == "120", "用户部分难度覆盖不应抹掉其余难度的 .dsc BPM");
+}
 // 运行全部原生测试；参数 argc/argv 提供本项目根目录以约束夹具输出。
 int wmain(int argc,wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    try { if(argc!=2) throw std::runtime_error("缺少项目目录参数"); TestSearch(); TestCatalog(argv[1]); TestSelector(); std::cout<<"全部通过："<<checks<<" 项原生核心断言。\n"; return 0; }
+    try { if(argc!=2) throw std::runtime_error("缺少项目目录参数"); TestSearch(); TestCatalog(argv[1]); TestDscBpmAndCache(argv[1]); TestSelector(); std::cout<<"全部通过："<<checks<<" 项原生核心断言。\n"; return 0; }
     catch(const std::exception& error) { std::cout<<"验证失败："<<error.what()<<"\n"; return 1; }
 }

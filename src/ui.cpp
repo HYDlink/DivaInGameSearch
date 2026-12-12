@@ -65,6 +65,11 @@ void View::Poll() {
         } catch(...) { status=Tr(Tx::song_status_load_failed); }
         dirty=true;
     }
+    const int desiredPreferred=std::clamp(currentDifficulty,0,4);
+    if(query.preferredDifficulty!=desiredPreferred) {
+        query.preferredDifficulty=desiredPreferred;
+        if(query.sortColumn==SongSortColumn::Bpm && query.sortDirection!=SortDirection::None && query.difficulty<0) dirty=true;
+    }
     if(dirty) QueueSearch(false);
     ConsumeSearchReply(searching,[&](SearchReply reply) {
             if(reply.revision==queryRevision) {
@@ -103,7 +108,7 @@ void View::Poll() {
 void View::QueueSearch(bool debounce) {
     query.modMode=false;
     ResetSongBodyClick();if(invalidateSongNavigation) invalidateSongNavigation();
-    query.text=input; dirty=false; ++queryRevision;
+    query.text=input; query.preferredDifficulty=std::clamp(currentDifficulty,0,4); dirty=false; ++queryRevision;
     queryDue=SearchDeadline(debounce);
     searchTiming.changed=PerformanceNow();searchTiming.due=searchTiming.changed+(debounce?kSearchDebounce.count():0);
 }
@@ -182,6 +187,7 @@ void View::RequestSearchFocus() { focus=true; textRequest.selectAll=true; }
 // 提交确切的风格和难度，缺失难度不降级；参数 song/difficulty 为歌曲与请求等级。
 void View::Locate(const Song& song,int difficulty,SongOrigin origin) {
     selectedId=song.id;
+    if(origin==SongOrigin::DifficultyButton && difficulty>=0 && difficulty<5) currentDifficulty=difficulty;
     if(SearchPending()) { status=Tr(Tx::song_status_updating); return; }
     if(catalog && catalog->requiresRestart) { status=Tr(Tx::song_status_index_stale);return; }
     bool available=song.charts[query.style][difficulty].available || (songLocateWithoutChart && songLocateWithoutChart());
@@ -375,7 +381,7 @@ void SetupStyle(float size,float scale) {
     if(ranges.empty()) {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(io.Fonts->GetGlyphRangesChineseFull());
-        builder.AddRanges(io.Fonts->GetGlyphRangesJapanese()); builder.AddText("★☆·—↑↓←→…"); builder.BuildRanges(&ranges);
+        builder.AddRanges(io.Fonts->GetGlyphRangesJapanese()); builder.AddText("★☆·•—↑↓←→…"); builder.BuildRanges(&ranges);
     }
     wchar_t windows[MAX_PATH]{}; GetWindowsDirectoryW(windows,MAX_PATH);
     const auto fonts=fs::path(windows)/"Fonts";
@@ -653,7 +659,7 @@ void View::Draw() {
             }
             if(headerHovered && (column==1 || column==2)) {
                 ImGui::BeginTooltip();
-                ImGui::PushTextWrapPos(UiScaled(420.0f));
+                ImGui::PushTextWrapPos(UiScaled(column==2?460.0f:420.0f));
                 ImGui::TextUnformatted(Tr(column==1?Tx::song_tooltip_header_release_date:Tx::song_tooltip_header_bpm));
                 ImGui::PopTextWrapPos();
                 ImGui::EndTooltip();
@@ -726,10 +732,10 @@ void View::Draw() {
                 }
             }
             {
-                // BPM 列（第 2 列）：跟随难度筛选或按主难度优先级展示；多难度差异或变速说明悬停展开。
+                // BPM 列（第 2 列）：优先展示当前筛选/选中难度的 BPM；多难度差异或变速说明悬停展开。
                 ImGui::TableSetColumnIndex(2);
                 const float avail=ImGui::GetContentRegionAvail().x;
-                const auto& bpm=ResolveSongBpm(song,query.difficulty);
+                const auto& bpm=ResolveSongBpm(song,query.style,query.difficulty,currentDifficulty);
                 const std::string shown=bpm.available?bpm.text:"—";
                 const ImVec2 textSize=ImGui::CalcTextSize(shown.c_str());
                 const ImVec2 cellTop=ImGui::GetCursorScreenPos();
@@ -740,17 +746,31 @@ void View::Draw() {
                 ImGui::GetWindowDrawList()->AddText(
                     {std::round(cellTop.x+(avail-textSize.x)*0.5f),std::round(pos.y+(cellContent-textSize.y)*0.5f)},
                     ImGui::GetColorU32(bpmColor),shown.c_str());
-                if(bpmHovered && (song.metadata.bpmVaries || !song.metadata.note.empty())) {
+                const bool bpmRange=bpm.available && bpm.maxBpm>bpm.minBpm+0.05f;
+                const bool bpmVaries=SongBpmVaries(song,query.style);
+                if(bpmHovered && (bpmRange || bpmVaries || !song.metadata.note.empty())) {
                     ImGui::BeginTooltip();
-                    ImGui::PushTextWrapPos(UiScaled(420.0f));
-                    if(song.metadata.bpmVaries) {
+                    ImGui::PushTextWrapPos(UiScaled(460.0f));
+                    bool hasSection=false;
+                    if(bpmRange) {
+                        ImGui::TextUnformatted(Tr(Tx::song_tooltip_bpm_variable));
+                        hasSection=true;
+                    }
+                    if(bpmVaries) {
+                        if(hasSection) ImGui::Dummy({0.0f,UiScaled(6.0f)});
+                        const auto& styleCharts=song.charts[std::clamp(query.style,0,2)];
+                        const bool hasAnyChart=std::any_of(styleCharts.begin(),styleCharts.end(),[](const Chart& c){ return c.available; });
                         ImGui::TextUnformatted(Tr(Tx::song_tooltip_bpm_header));
                         for(int d=0;d<5;++d) {
-                            if(!song.metadata.bpm[d].available) continue;
-                            ImGui::Text("%s: %s",headers[d],song.metadata.bpm[d].text.c_str());
+                            if(hasAnyChart && !styleCharts[d].available) continue;
+                            const auto& diffBpm=ResolveChartBpm(song,query.style,d);
+                            if(!diffBpm.available) continue;
+                            ImGui::Text("%s: %s",headers[d],diffBpm.text.c_str());
                         }
+                        hasSection=true;
                     }
                     if(!song.metadata.note.empty()) {
+                        if(hasSection) ImGui::Dummy({0.0f,UiScaled(6.0f)});
                         ImGui::TextUnformatted(Trf(Tx::song_tooltip_bpm_note,{{"note",song.metadata.note}}).c_str());
                     }
                     ImGui::PopTextWrapPos();

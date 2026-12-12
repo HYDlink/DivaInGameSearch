@@ -60,7 +60,7 @@ $actual=@(Get-ChildItem -LiteralPath $modRoot -Recurse -File | ForEach-Object {[
 if(@(Compare-Object $allowed $actual).Count){throw '安装包文件与允许清单不一致，已拒绝打包。'}
 $cfgText=[IO.File]::ReadAllText((Join-Path $projectRoot 'config/config.toml'))
 $verMatch=[regex]::Match($cfgText,'(?m)^\s*version\s*=\s*"([^"]+)"')
-$pkgVer=if($verMatch.Success){ $verMatch.Groups[1].Value } else { '1.3.7' }
+$pkgVer=if($verMatch.Success){ $verMatch.Groups[1].Value } else { '1.3.8' }
 $zip=Join-Path $releaseRoot "DivaInGameSearch-$pkgVer-win64.zip"
 if($TestVariant){$zip=Join-Path $releaseRoot "DivaInGameSearch-$pkgVer-win64-$TestVariant-test.zip"}
 Compress-Archive -LiteralPath $modRoot -DestinationPath $zip -Force

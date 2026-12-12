@@ -179,8 +179,9 @@ std::vector<Result> Search(const Catalog& catalog, const Query& query, const std
                 break;
             }
             case SongSortColumn::Bpm: {
-                const auto& bx=ResolveSongBpm(x,difficulty);
-                const auto& by=ResolveSongBpm(y,difficulty);
+                const int preferred=query.preferredDifficulty<0?-1:std::clamp(query.preferredDifficulty,0,4);
+                const auto& bx=ResolveSongBpm(x,style,difficulty,preferred);
+                const auto& by=ResolveSongBpm(y,style,difficulty,preferred);
                 if(bx.available!=by.available) return bx.available;
                 if(bx.maxBpm!=by.maxBpm) return desc?bx.maxBpm>by.maxBpm:bx.maxBpm<by.maxBpm;
                 if(bx.minBpm!=by.minBpm) return desc?bx.minBpm>by.minBpm:bx.minBpm<by.minBpm;

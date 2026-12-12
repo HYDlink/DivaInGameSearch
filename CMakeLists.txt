@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DivaInGameSearch VERSION 1.3.7 LANGUAGES CXX)
+project(DivaInGameSearch VERSION 1.3.8 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -25,7 +25,7 @@ add_custom_command(OUTPUT ${I18N_OUT}/i18n_keys.h ${I18N_OUT}/i18n_data.inc
   DEPENDS I18nGen ${I18N_LOCALES})
 add_custom_target(i18n_generated DEPENDS ${I18N_OUT}/i18n_keys.h ${I18N_OUT}/i18n_data.inc)
 add_library(search_core STATIC src/core.cpp src/i18n.cpp src/catalog.cpp src/selector.cpp
-  src/customization.cpp src/customization_catalog.cpp src/customization_names.cpp src/user_table.cpp src/user_module_names.cpp src/user_song_aliases.cpp src/song_metadata.cpp src/ui_state.cpp src/recommendation.cpp src/recommendation_runtime.cpp src/farc.cpp src/sprite_resolver.cpp src/module_assets.cpp third_party/vendor/miniz/miniz_tinfl.cpp)
+  src/customization.cpp src/customization_catalog.cpp src/customization_names.cpp src/user_table.cpp src/user_module_names.cpp src/user_song_aliases.cpp src/song_metadata.cpp src/dsc_bpm.cpp src/ui_state.cpp src/recommendation.cpp src/recommendation_runtime.cpp src/farc.cpp src/sprite_resolver.cpp src/module_assets.cpp third_party/vendor/miniz/miniz_tinfl.cpp)
 add_dependencies(search_core i18n_generated)
 target_include_directories(search_core PUBLIC src ${I18N_OUT} PRIVATE third_party/vendor/toml third_party/vendor/miniz)
 target_link_libraries(search_core PUBLIC normaliz advapi32)

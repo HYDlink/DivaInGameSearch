@@ -1,3 +1,11 @@
+# 1.3.8 谱面流速（BPM）自动解析、当前难度联动与说明优化
+
+- **多格式 `.dsc` 谱面自动解析与增量缓存**：自动解析自制谱与主机移植谱（支持 Arcade/FT/MM+、Project DIVA F、F 2nd / X `PVSC` 格式，并内置 Note 间隔兜底）的音符实际流速，结果持久化至 `dsc_bpm_cache.tsv`，后续启动仅增量扫描新增或变更的谱面文件。
+- **四级 BPM 优先级与当前难度联动**：按「用户 `song_metadata.toml` 覆写 > 官方内置表 > `.dsc` 解析 > 无数据」合并展示；BPM 列与 BPM 排序优先联动当前筛选或选中的难度，单谱面存在变速（Soflan）时显示最低~最高区间。
+- **BPM 表头与变速单元格 Tooltip 优化**：中／英／日三语表头提示分行说明 Note 实际流速、单数值与变速区间含义及数据来源；悬停存在变速的 BPM 单元格时显示变速说明，并补充字体符号与段落间距。
+
+已通过全部 23 项 CTest 自动验收。更新时先退出游戏，解压覆盖本 Mod 即可，个人 `settings.ini`、`ui_state.ini`、`song_metadata.toml` 与 `dsc_bpm_cache.tsv` 会自动保留。
+
 # 1.3.7 Future Tone UI 兼容、歌曲元数据排序与分层配置保护
 
 - **Future Tone（PS4）UI 适配**：适配 FT UI 选曲界面与自定义界面状态读取，支持跨页/跨类跳转定位；导出 `SearchIsPanelOpen` 供联动 Mod（如 `DivaExtraModuleSets`）自动避让悬浮角标。

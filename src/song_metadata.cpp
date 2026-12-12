@@ -92,7 +92,7 @@ void EnsureUserMetadataTemplate(const fs::path& path, std::string_view header, s
 
 // 参数 path/songs/label/diagnostics 为 TOML 文件路径、曲目表、中文来源名与诊断列表；按字段级合并元信息。
 size_t MergeMetadataFile(const fs::path& path, std::map<int, Song>& songs, const char* label,
-    std::vector<std::string>& diagnostics, size_t& invalidOut) {
+    bool isUserOverride, std::vector<std::string>& diagnostics, size_t& invalidOut) {
     std::error_code error;
     if (!fs::exists(path, error)) return 0;
     const auto text = ReadUserTableText(path);
@@ -158,7 +158,10 @@ size_t MergeMetadataFile(const fs::path& path, std::map<int, Song>& songs, const
                 if (!trimmed.empty()) {
                     const auto parsed = ParseBpmValue(trimmed);
                     if (parsed.available) {
-                        for (auto& slot : meta.bpm) slot = parsed;
+                        for (size_t idx = 0; idx < meta.bpm.size(); ++idx) {
+                            meta.bpm[idx] = parsed;
+                            if (isUserOverride) meta.userBpmOverride[idx] = true;
+                        }
                         touched = true;
                     } else {
                         ++invalidOut;
@@ -176,6 +179,7 @@ size_t MergeMetadataFile(const fs::path& path, std::map<int, Song>& songs, const
                         const auto parsed = ParseBpmValue(trimmed);
                         if (parsed.available) {
                             meta.bpm[d] = parsed;
+                            if (isUserOverride) meta.userBpmOverride[d] = true;
                             touched = true;
                         } else {
                             ++invalidOut;
@@ -253,17 +257,72 @@ BpmValue ParseBpmValue(std::string_view text) {
     return BpmValue{s, single, single, true};
 }
 
-const BpmValue& ResolveSongBpm(const Song& song, int filterDifficulty) {
+const BpmValue& ResolveChartBpm(const Song& song, int style, int difficulty) {
     static const BpmValue kEmpty{};
-    if (filterDifficulty >= 0 && filterDifficulty < 5) {
-        return song.metadata.bpm[static_cast<size_t>(filterDifficulty)];
+    if (difficulty < 0 || difficulty >= 5) return kEmpty;
+    const int s = std::clamp(style, 0, 2);
+    const size_t d = static_cast<size_t>(difficulty);
+    // 1. 用户根目录 song_metadata.toml 覆盖始终最高优先级。
+    if (song.metadata.userBpmOverride[d] && song.metadata.bpm[d].available) {
+        return song.metadata.bpm[d];
     }
+    // 2. 街机模式优先使用内置官谱表 data/song_metadata.toml。
+    if (s == 0 && song.metadata.bpm[d].available) {
+        return song.metadata.bpm[d];
+    }
+    // 3. Mod 谱面或独立风格谱面使用从磁盘 .dsc 自动提取的流速 BPM。
+    const auto& dsc = song.charts[static_cast<size_t>(s)][d].dscBpm;
+    if (dsc.available) return dsc;
+    // 4. 兜底回退到元信息表。
+    if (song.metadata.bpm[d].available) return song.metadata.bpm[d];
+    return kEmpty;
+}
+
+const BpmValue& ResolveSongBpm(const Song& song, int style, int filterDifficulty, int preferredDifficulty) {
+    static const BpmValue kEmpty{};
+    const int s = std::clamp(style, 0, 2);
+    if (filterDifficulty >= 0 && filterDifficulty < 5) {
+        return ResolveChartBpm(song, s, filterDifficulty);
+    }
+    const auto& styleCharts = song.charts[static_cast<size_t>(s)];
+    const bool hasAnyChart = std::any_of(styleCharts.begin(), styleCharts.end(),
+        [](const Chart& c) { return c.available; });
+    auto eligible = [&](int d) -> const BpmValue* {
+        if (d < 0 || d >= 5) return nullptr;
+        if (hasAnyChart && !styleCharts[static_cast<size_t>(d)].available) return nullptr;
+        const auto& cand = ResolveChartBpm(song, s, d);
+        return cand.available ? &cand : nullptr;
+    };
+    if (const auto* preferred = eligible(preferredDifficulty)) return *preferred;
     static constexpr std::array<int, 5> kPriority = {3, 2, 1, 0, 4};
     for (int d : kPriority) {
-        const auto& candidate = song.metadata.bpm[static_cast<size_t>(d)];
-        if (candidate.available) return candidate;
+        if (const auto* cand = eligible(d)) return *cand;
+    }
+    for (int d : kPriority) {
+        const auto& cand = ResolveChartBpm(song, s, d);
+        if (cand.available) return cand;
     }
     return kEmpty;
+}
+
+const BpmValue& ResolveSongBpm(const Song& song, int filterDifficulty) {
+    return ResolveSongBpm(song, 0, filterDifficulty, -1);
+}
+
+bool SongBpmVaries(const Song& song, int style) {
+    const int s = std::clamp(style, 0, 2);
+    const auto& styleCharts = song.charts[static_cast<size_t>(s)];
+    const bool hasAnyChart = std::any_of(styleCharts.begin(), styleCharts.end(),
+        [](const Chart& c) { return c.available; });
+    std::string first;
+    for (int d = 0; d < 5; ++d) {
+        if (hasAnyChart && !styleCharts[static_cast<size_t>(d)].available) continue;
+        const auto& bpm = ResolveChartBpm(song, s, d);
+        if (!bpm.available) continue;
+        if (first.empty()) first = bpm.text;
+        else if (bpm.text != first) return true;
+    }
+    return false;
 }
 
 void ApplySongMetadata(std::map<int, Song>& songs, const std::filesystem::path& home, Catalog& out) {
@@ -272,8 +331,8 @@ void ApplySongMetadata(std::map<int, Song>& songs, const std::filesystem::path& 
     EnsureUserMetadataTemplate(userPath, Tr(Tx::song_metadata_user_header), out.diagnostics);
 
     size_t builtinInvalid = 0, userInvalid = 0;
-    const size_t builtinCount = MergeMetadataFile(builtinPath, songs, "内置曲目元信息表", out.diagnostics, builtinInvalid);
-    const size_t userCount = MergeMetadataFile(userPath, songs, "用户曲目元信息表", out.diagnostics, userInvalid);
+    const size_t builtinCount = MergeMetadataFile(builtinPath, songs, "内置曲目元信息表", false, out.diagnostics, builtinInvalid);
+    const size_t userCount = MergeMetadataFile(userPath, songs, "用户曲目元信息表", true, out.diagnostics, userInvalid);
     if (builtinCount > 0 || userCount > 0 || builtinInvalid > 0 || userInvalid > 0) {
         out.diagnostics.push_back("曲目元信息：内置加载 " + std::to_string(builtinCount) + " 首，用户覆盖 "
             + std::to_string(userCount) + " 首，无效项 " + std::to_string(builtinInvalid + userInvalid) + " 个。");

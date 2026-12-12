@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "song_metadata.h"
 #include <Windows.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -375,6 +376,29 @@ int main(int argc,char** argv) {
             withConsole.songs[0].charts[2][3].available=true;
             diva::CountPackSongs(withConsole);
             Check(diva::StyleOptionVisible(&withConsole,0,0) && diva::StyleOptionVisible(&withConsole,1,0) && diva::StyleOptionVisible(&withConsole,2,0),"三种风格均有曲目时未全部显示");
+            // 验证按 BPM 排序且处于「全部难度」模式时，切换当前选中难度会同步 preferredDifficulty 并重新排序。
+            {
+                diva::Catalog bpmCat;
+                diva::Song sa; sa.id=101; sa.name="A";
+                sa.charts[0][1].available=true; sa.charts[0][1].dscBpm=diva::ParseBpmValue("120");
+                sa.charts[0][3].available=true; sa.charts[0][3].dscBpm=diva::ParseBpmValue("180");
+                diva::PrepareSong(sa);
+                diva::Song sb; sb.id=102; sb.name="B";
+                sb.charts[0][1].available=true; sb.charts[0][1].dscBpm=diva::ParseBpmValue("160");
+                sb.charts[0][3].available=true; sb.charts[0][3].dscBpm=diva::ParseBpmValue("140");
+                diva::PrepareSong(sb);
+                bpmCat.songs.push_back(sa); bpmCat.songs.push_back(sb);
+                diva::CountPackSongs(bpmCat);
+                diva::View bpmView; bpmView.catalog=std::make_shared<diva::Catalog>(bpmCat);
+                bpmView.currentDifficulty=1; bpmView.query.difficulty=-1;
+                bpmView.CycleSongSort(diva::SongSortColumn::Bpm);
+                Complete(bpmView);
+                Check(bpmView.query.preferredDifficulty==1 && bpmView.results.size()==2 && bpmView.catalog->songs[bpmView.results[0].index].id==101,"视图按 Normal BPM 升序结果异常");
+                bpmView.currentDifficulty=3;
+                bpmView.Poll();
+                Complete(bpmView);
+                Check(bpmView.query.preferredDifficulty==3 && bpmView.results.size()==2 && bpmView.catalog->songs[bpmView.results[0].index].id==102,"切换当前选中难度到 Extreme 后视图未按新难度 BPM 重排");
+            }
             std::error_code ec;diva::fs::remove_all(tempDir,ec);
         }
         ImGui::DestroyContext(context);

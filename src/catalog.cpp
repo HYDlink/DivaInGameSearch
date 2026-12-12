@@ -1,6 +1,8 @@
 #include "core.h"
 #include "user_song_aliases.h"
 #include "song_metadata.h"
+#include "dsc_bpm.h"
+#include <tuple>
 #include "i18n.h"
 #include <toml.hpp>
 #include <algorithm>
@@ -46,15 +48,23 @@ static toml::table Config(const fs::path& path,std::vector<std::string>& diagnos
     try { std::ifstream in(path,std::ios::binary); return toml::parse(in,Utf8(path.wstring())); }
     catch(...) { diagnostics.push_back("配置解析失败："+Utf8(path.wstring())); return {}; }
 }
+struct ResolvedScript {
+    bool available = false;
+    std::string source;
+    fs::path physicalFile;
+};
 // 查找实际脚本覆盖；参数 script 为逻辑路径、roots 为高优先级在前的目录、fallback 为原来源。
-static std::pair<bool,std::string> Resolve(const std::string& script,const std::vector<Root>& roots,const std::string& fallback,const std::map<std::string,std::string>& officialScripts) {
-    if(script.empty()) return {false,fallback};
+static ResolvedScript Resolve(const std::string& script,const std::vector<Root>& roots,const std::string& fallback,const std::map<std::string,std::string>& officialScripts) {
+    if(script.empty()) return {false,fallback,{}};
     auto p=fs::path(Wide(script));
-    if(p.is_absolute() || script.find("..")!=std::string::npos) return {false,fallback};
-    for(const auto& root:roots) if(fs::is_regular_file(root.path/p)) return {true,root.name};
+    if(p.is_absolute() || script.find("..")!=std::string::npos) return {false,fallback,{}};
+    for(const auto& root:roots) {
+        const auto candidate=root.path/p;
+        if(fs::is_regular_file(candidate)) return {true,root.name,candidate};
+    }
     // 随发行包的官方元数据对应 CPK 内脚本，不依赖开发机解包路径。
-    if(const auto official=officialScripts.find(script);official!=officialScripts.end()) return {true,official->second};
-    return {false,fallback};
+    if(const auto official=officialScripts.find(script);official!=officialScripts.end()) return {true,official->second,{}};
+    return {false,fallback,{}};
 }
 // 生成配置对应的曲库快照；参数 home/game 为本 Mod 和游戏目录。
 Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
@@ -131,6 +141,7 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
         }
     }
     std::map<int,Song> songs;
+    std::map<std::tuple<int,int,int>,fs::path> chartFiles;
     const std::array<std::string,4> names={"easy","normal","hard","extreme"};
     for(const auto& [id,attrs]:fields) {
         auto& song=songs[id]; song.id=id;
@@ -150,7 +161,8 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
                 if(it==attrs.end()) continue;
                 int actual=(d==3 && (index>0 || get(p+"attribute.extra")=="1"))?4:d;
                 auto resolved=Resolve(it->second.first,roots,it->second.second,officialScripts);
-                song.charts[0][actual]={ParseLevel(get(p+"level")),it->second.first,resolved.second,resolved.first};
+                song.charts[0][actual]={ParseLevel(get(p+"level")),it->second.first,resolved.source,resolved.available,{}};
+                if(!resolved.physicalFile.empty()) chartFiles[{id,0,actual}]=resolved.physicalFile;
             }
         }
         // 仅修改歌名/歌词的汉化或别名补丁不提供谱面文件，不应覆盖原曲包来源（如“官方基础包”/“官方 DLC”）。
@@ -182,7 +194,9 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
     }
     for(auto& [key,entry]:nc) {
         auto [id,d]=key; auto& song=songs[id]; auto inherited=song.charts[0][d];
-        for(int s=0;s<3;++s) song.charts[s][d]={};
+        fs::path inheritedFile;
+        if(auto fIt=chartFiles.find({id,0,d});fIt!=chartFiles.end()) inheritedFile=fIt->second;
+        for(int s=0;s<3;++s) { song.charts[s][d]={}; chartFiles.erase({id,s,d}); }
         auto list=entry.table[ncNames[d]].as_array();
         for(auto& node:*list) {
             auto t=node.as_table(); if(!t) continue;
@@ -190,16 +204,20 @@ Catalog LoadCatalog(const fs::path& home,const fs::path& game) {
             int s=style=="CONSOLE"?1:style=="MIXED"?2:style=="ARCADE"?0:-1;
             if(s<0) continue;
             auto script=(*t)["script_file_name"].value_or<std::string>("");
-            if(script.empty()) song.charts[s][d]=inherited;
-            else {
+            if(script.empty()) {
+                song.charts[s][d]=inherited;
+                if(!inheritedFile.empty()) chartFiles[{id,s,d}]=inheritedFile;
+            } else {
                 auto resolved=Resolve(script,roots,entry.source,officialScripts);
                 auto level=(*t)["level"].value_or<std::string>("");
-                song.charts[s][d]={ParseLevel(level),script,resolved.second,resolved.first};
+                song.charts[s][d]={ParseLevel(level),script,resolved.source,resolved.available,{}};
+                if(!resolved.physicalFile.empty()) chartFiles[{id,s,d}]=resolved.physicalFile;
             }
         }
     }
     ApplyUserSongAliases(songs,translatedNames,home,out);
     ApplySongMetadata(songs,home,out);
+    ApplyDscBpmAutoExtraction(songs,chartFiles,home,out);
     std::set<std::string> packs;
     for(auto& [id,song]:songs) {
         for(const auto& translated:translatedNames[id]) {

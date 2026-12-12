@@ -8,23 +8,27 @@
 
 namespace diva {
 namespace fs = std::filesystem;
-struct Chart {
-    // 实际等级、脚本和生效提供方；空脚本表示该风格难度不可用。
-    float level = 0;
-    std::string script, source;
-    bool available = false;
-};
 struct BpmValue {
     // 原始展示文本（如 "175"、"169.37"、"133~267"）及解析后的区间上下限。
     std::string text;
     float minBpm = 0.0f, maxBpm = 0.0f;
     bool available = false;
 };
+struct Chart {
+    // 实际等级、脚本和生效提供方；空脚本表示该风格难度不可用。
+    float level = 0;
+    std::string script, source;
+    bool available = false;
+    // 从磁盘 .dsc 谱面自动提取的有效流速 BPM（用于自制谱与独立风格谱面兜底）。
+    BpmValue dscBpm;
+};
 struct SongMetadata {
     // 公开日期（YYYYMMDD，0 表示缺失）与 ExExtreme 公开日期。
     int releaseDate = 0, exexReleaseDate = 0;
-    // 各难度（Easy / Normal / Hard / Extreme / ExExtreme）对应 BPM。
+    // 各难度（Easy / Normal / Hard / Extreme / ExExtreme）对应 BPM（来自内置表或用户覆盖）。
     std::array<BpmValue, 5> bpm{};
+    // 标记各难度 BPM 是否由用户根目录 song_metadata.toml 显式覆盖（最高优先级）。
+    std::array<bool, 5> userBpmOverride{};
     // 变速/额外说明，用于 BPM 单元格 Tooltip。
     std::string note;
     bool bpmVaries = false;
@@ -58,7 +62,7 @@ struct Query {
     // 查询文本、来源过滤、搜索模式、风格、难度和全表头三态排序（列 + 方向）。
     std::string text, pack;
     bool modMode = false, favoritesOnly = false;
-    int style = 0, difficulty = -1;
+    int style = 0, difficulty = -1, preferredDifficulty = -1;
     SongSortColumn sortColumn = SongSortColumn::Default;
     SortDirection sortDirection = SortDirection::None;
 };
